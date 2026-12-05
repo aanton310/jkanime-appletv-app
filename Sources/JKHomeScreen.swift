@@ -57,7 +57,7 @@ struct JKHomeScreen: View {
                     }
                 }
             }
-            .padding(.top, 24)
+            .padding(.top, 56)
             .padding(.bottom, 80)
         }
         .scrollClipDisabled()

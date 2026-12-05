@@ -2,7 +2,6 @@ import SwiftUI
 
 struct JKFavoritesScreen: View {
     let onOpenSeries: (URL) -> Void
-    let onGoToAccount: () -> Void
 
     @ObservedObject private var favorites = JKFavoritesStore.shared
     @ObservedObject private var session = JKSessionStore.shared
@@ -25,10 +24,9 @@ struct JKFavoritesScreen: View {
                             .font(.callout.weight(.medium))
                             .foregroundStyle(.green)
                     } else {
-                        Button("Iniciar sesión para sincronizar") {
-                            onGoToAccount()
-                        }
-                        .buttonStyle(.bordered)
+                        Label("Guardado local (inicia sesión en Cuenta para sincronizar)", systemImage: "person.crop.circle.badge.exclamationmark")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
                     }
                 }
                 .padding(.horizontal, 40)
@@ -65,7 +63,7 @@ struct JKFavoritesScreen: View {
                     .padding(.horizontal, 40)
                 }
             }
-            .padding(.top, 24)
+            .padding(.top, 56)
             .padding(.bottom, 80)
         }
         .scrollClipDisabled()
@@ -128,7 +126,7 @@ struct JKHistoryScreen: View {
                     .padding(.horizontal, 40)
                 }
             }
-            .padding(.top, 24)
+            .padding(.top, 56)
             .padding(.bottom, 80)
         }
         .scrollClipDisabled()
@@ -234,7 +232,7 @@ struct JKAccountScreen: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.horizontal, 40)
-            .padding(.top, 28)
+            .padding(.top, 56)
             .padding(.bottom, 80)
         }
         .scrollClipDisabled()

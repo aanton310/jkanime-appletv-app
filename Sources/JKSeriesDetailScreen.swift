@@ -14,25 +14,8 @@ struct JKSeriesDetailScreen: View {
     @State private var likeBanner: String?
     @State private var errorMessage: String?
 
-    private let episodeColumns = [
-        GridItem(.adaptive(minimum: 340, maximum: 440), spacing: 24)
-    ]
-
     var body: some View {
-        ZStack {
-            if let detail {
-                AsyncImage(url: detail.posterURL) { phase in
-                    if case .success(let img) = phase {
-                        img
-                            .resizable()
-                            .scaledToFill()
-                            .ignoresSafeArea()
-                            .blur(radius: 50)
-                            .opacity(0.24)
-                    }
-                }
-            }
-
+        Group {
             if isLoading {
                 VStack(spacing: 16) {
                     ProgressView().scaleEffect(1.4)
@@ -40,6 +23,7 @@ struct JKSeriesDetailScreen: View {
                         .font(.headline)
                         .foregroundStyle(.secondary)
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let errorMessage {
                 VStack(spacing: 18) {
                     Text(errorMessage)
@@ -49,18 +33,39 @@ struct JKSeriesDetailScreen: View {
                     }
                     .buttonStyle(.borderedProminent)
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let detail {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 36) {
+                    VStack(alignment: .leading, spacing: 40) {
                         headerSection(detail)
                         episodesSection(detail)
                     }
-                    .padding(.horizontal, 40)
-                    .padding(.top, 24)
-                    .padding(.bottom, 80)
+                    .padding(.horizontal, 60)
+                    .padding(.vertical, 44)
                 }
                 .scrollClipDisabled()
             }
+        }
+        .background {
+            ZStack {
+                Color(red: 0.05, green: 0.07, blue: 0.12)
+                if let posterURL = detail?.posterURL {
+                    GeometryReader { geo in
+                        AsyncImage(url: posterURL) { phase in
+                            if case .success(let img) = phase {
+                                img
+                                    .resizable()
+                                    .scaledToFill()
+                                    .frame(width: geo.size.width, height: geo.size.height)
+                                    .clipped()
+                                    .blur(radius: 56)
+                                    .opacity(0.32)
+                            }
+                        }
+                    }
+                }
+            }
+            .ignoresSafeArea()
         }
         .task {
             if detail == nil {
@@ -72,7 +77,7 @@ struct JKSeriesDetailScreen: View {
     private func headerSection(_ detail: JKAnimeSeriesDetail) -> some View {
         let isLiked = detail.isLikedOnServer || favorites.isFavorite(detail.seriesURL)
 
-        return HStack(alignment: .top, spacing: 36) {
+        return HStack(alignment: .top, spacing: 44) {
             AsyncImage(url: detail.posterURL) { phase in
                 switch phase {
                 case .success(let img):
@@ -81,15 +86,15 @@ struct JKSeriesDetailScreen: View {
                     Color.white.opacity(0.1)
                 }
             }
-            .frame(width: 260, height: 370)
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .shadow(radius: 18)
+            .frame(width: 300, height: 430)
+            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .shadow(radius: 20)
 
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 16) {
                 Text(detail.title)
-                    .font(.title.weight(.bold))
+                    .font(.largeTitle.weight(.bold))
 
-                HStack(spacing: 10) {
+                HStack(spacing: 12) {
                     if !detail.status.isEmpty { chip(detail.status) }
                     if !detail.type.isEmpty { chip(detail.type) }
                     if !detail.episodeCount.isEmpty { chip("\(detail.episodeCount) eps") }
@@ -107,12 +112,12 @@ struct JKSeriesDetailScreen: View {
                 }
 
                 Text(detail.synopsis)
-                    .font(.callout)
+                    .font(.body)
                     .foregroundStyle(.secondary)
                     .lineLimit(5)
                     .fixedSize(horizontal: false, vertical: true)
 
-                HStack(spacing: 18) {
+                HStack(spacing: 20) {
                     if let first = detail.episodes.last {
                         Button {
                             onPlayEpisode(first.episodeURL)
@@ -147,7 +152,7 @@ struct JKSeriesDetailScreen: View {
                     .tint(isLiked ? .pink : .white)
                     .disabled(isUpdatingLike)
                 }
-                .padding(.top, 6)
+                .padding(.top, 8)
 
                 if let likeBanner {
                     Text(likeBanner)
@@ -162,32 +167,39 @@ struct JKSeriesDetailScreen: View {
     private func episodesSection(_ detail: JKAnimeSeriesDetail) -> some View {
         VStack(alignment: .leading, spacing: 18) {
             Text("Episodios (\(detail.episodes.count))")
-                .font(.title3.weight(.bold))
+                .font(.title2.weight(.bold))
 
-            LazyVGrid(columns: episodeColumns, spacing: 20) {
+            LazyVStack(spacing: 14) {
                 ForEach(detail.episodes) { ep in
                     let watched = history.isWatched(ep.episodeURL)
                     Button {
                         onPlayEpisode(ep.episodeURL)
                     } label: {
-                        HStack(spacing: 16) {
+                        HStack(spacing: 22) {
                             Text("EP \(ep.number)")
                                 .font(.headline.monospacedDigit())
                                 .foregroundStyle(Color.accentColor)
-                                .frame(width: 90, alignment: .leading)
+                                .frame(width: 110, alignment: .leading)
 
                             Text(ep.title)
-                                .font(.callout.weight(.medium))
+                                .font(.headline)
                                 .lineLimit(1)
 
                             Spacer()
 
+                            Text("SUB")
+                                .font(.caption.weight(.bold))
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 5)
+                                .background(.white.opacity(0.14), in: Capsule())
+
                             Image(systemName: watched ? "checkmark.circle.fill" : "play.circle.fill")
-                                .font(.title3)
+                                .font(.title2)
                                 .foregroundStyle(watched ? .green : .white)
                         }
-                        .padding(.horizontal, 22)
-                        .padding(.vertical, 16)
+                        .padding(.horizontal, 28)
+                        .padding(.vertical, 18)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .buttonStyle(.card)
                 }
@@ -197,9 +209,9 @@ struct JKSeriesDetailScreen: View {
 
     private func chip(_ text: String) -> some View {
         Text(text)
-            .font(.caption2.weight(.semibold))
-            .padding(.horizontal, 12)
-            .padding(.vertical, 5)
+            .font(.caption.weight(.semibold))
+            .padding(.horizontal, 14)
+            .padding(.vertical, 6)
             .background(.white.opacity(0.14), in: Capsule())
     }
 
@@ -359,6 +371,7 @@ struct JKSourcePickerSheet: View {
                                 }
                                 .padding(.horizontal, 24)
                                 .padding(.vertical, 16)
+                                .frame(maxWidth: .infinity, alignment: .leading)
                             }
                             .buttonStyle(.card)
                             .disabled(resolvingID != nil)
