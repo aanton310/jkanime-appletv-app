@@ -100,7 +100,7 @@ final class JKHistoryStore: ObservableObject {
         }
     }
 
-    static func normalize(_ url: URL) -> String {
+    nonisolated static func normalize(_ url: URL) -> String {
         url.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
     }
 }
