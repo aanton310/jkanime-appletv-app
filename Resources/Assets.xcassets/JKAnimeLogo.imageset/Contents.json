@@ -1,0 +1,18 @@
+{
+  "images" : [
+    {
+      "filename" : "jkanime_logo_1x.png",
+      "idiom" : "tv",
+      "scale" : "1x"
+    },
+    {
+      "filename" : "jkanime_logo_2x.png",
+      "idiom" : "tv",
+      "scale" : "2x"
+    }
+  ],
+  "info" : {
+    "author" : "xcode",
+    "version" : 1
+  }
+}

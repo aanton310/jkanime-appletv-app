@@ -16,7 +16,11 @@ struct JKHomeScreen: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 40) {
                 if isLoading && latestEpisodes.isEmpty {
-                    VStack(spacing: 16) {
+                    VStack(spacing: 22) {
+                        Image("JKAnimeLogo")
+                            .resizable()
+                            .scaledToFit()
+                            .frame(height: 92)
                         ProgressView().scaleEffect(1.4)
                         Text("Cargando JKAnime sin publicidad…")
                             .font(.headline)
