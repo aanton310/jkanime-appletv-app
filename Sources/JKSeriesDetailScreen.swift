@@ -6,11 +6,13 @@ struct JKSeriesDetailScreen: View {
 
     @ObservedObject private var history = JKHistoryStore.shared
     @ObservedObject private var favorites = JKFavoritesStore.shared
+    @ObservedObject private var savedStore = JKSavedStore.shared
     @ObservedObject private var session = JKSessionStore.shared
 
     @State private var detail: JKAnimeSeriesDetail?
     @State private var isLoading = true
     @State private var isUpdatingLike = false
+    @State private var showSaveDialog = false
     @State private var likeBanner: String?
     @State private var errorMessage: String?
 
@@ -76,6 +78,7 @@ struct JKSeriesDetailScreen: View {
 
     private func headerSection(_ detail: JKAnimeSeriesDetail) -> some View {
         let isLiked = detail.isLikedOnServer || favorites.isFavorite(detail.seriesURL)
+        let currentSaveStatus = detail.savedStatusOnServer ?? savedStore.status(for: detail.seriesURL)
 
         return HStack(alignment: .top, spacing: 44) {
             AsyncImage(url: detail.posterURL) { phase in
@@ -137,6 +140,18 @@ struct JKSeriesDetailScreen: View {
                     }
 
                     Button {
+                        showSaveDialog = true
+                    } label: {
+                        Label(
+                            currentSaveStatus?.title ?? "Guardar",
+                            systemImage: currentSaveStatus?.systemImage ?? "bookmark"
+                        )
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(currentSaveStatus != nil ? Color.accentColor : .white)
+                    .disabled(isUpdatingLike)
+
+                    Button {
                         Task { await toggleFavorite(detail) }
                     } label: {
                         if isUpdatingLike {
@@ -153,6 +168,19 @@ struct JKSeriesDetailScreen: View {
                     .disabled(isUpdatingLike)
                 }
                 .padding(.top, 8)
+                .confirmationDialog("Guardar en jkanime.net", isPresented: $showSaveDialog, titleVisibility: .visible) {
+                    ForEach(JKSaveStatus.allCases) { status in
+                        Button(status.title) {
+                            Task { await updateSaveStatus(detail, status: status) }
+                        }
+                    }
+                    if currentSaveStatus != nil {
+                        Button("Quitar de Guardado", role: .destructive) {
+                            Task { await updateSaveStatus(detail, status: nil) }
+                        }
+                    }
+                    Button("Cancelar", role: .cancel) {}
+                }
 
                 if let likeBanner {
                     Text(likeBanner)
@@ -221,10 +249,13 @@ struct JKSeriesDetailScreen: View {
         do {
             var fetched = try await JKNetworkClient.shared.fetchSeriesDetail(seriesURL: seriesURL)
             if session.isSignedIn, let animeID = fetched.animeID {
-                let isRemoteFav = await JKNetworkClient.shared.checkIsFavorite(animeID: animeID)
-                if isRemoteFav {
-                    fetched.isLikedOnServer = true
-                    favorites.setFavorite(true, detail: fetched)
+                if let remoteStatus = await JKNetworkClient.shared.checkSavedStatus(animeID: animeID) {
+                    fetched.savedStatusOnServer = remoteStatus
+                    savedStore.setStatus(remoteStatus, detail: fetched)
+                    if remoteStatus == .favorito {
+                        fetched.isLikedOnServer = true
+                        favorites.setFavorite(true, detail: fetched)
+                    }
                 }
             }
             detail = fetched
@@ -234,30 +265,71 @@ struct JKSeriesDetailScreen: View {
         isLoading = false
     }
 
+    private func updateSaveStatus(_ current: JKAnimeSeriesDetail, status: JKSaveStatus?) async {
+        isUpdatingLike = true
+        likeBanner = nil
+
+        if session.isSignedIn, let animeID = current.animeID {
+            do {
+                try await JKNetworkClient.shared.saveAnimeStatus(status: status, detail: current, animeID: animeID)
+                detail?.savedStatusOnServer = status
+                savedStore.setStatus(status, detail: current)
+                if status == .favorito {
+                    detail?.isLikedOnServer = true
+                    favorites.setFavorite(true, detail: current)
+                } else if status == nil {
+                    detail?.isLikedOnServer = false
+                    favorites.setFavorite(false, detail: current)
+                }
+                likeBanner = status.map { "Guardado en «\($0.title)» y sincronizado con jkanime.net." }
+                    ?? "Quitado de Guardado en jkanime.net."
+            } catch {
+                detail?.savedStatusOnServer = status
+                savedStore.setStatus(status, detail: current)
+                likeBanner = "Guardado localmente (\(error.localizedDescription))."
+            }
+        } else {
+            detail?.savedStatusOnServer = status
+            savedStore.setStatus(status, detail: current)
+            if status == .favorito {
+                detail?.isLikedOnServer = true
+                favorites.setFavorite(true, detail: current)
+            }
+            likeBanner = status.map { "Guardado localmente en «\($0.title)» (inicia sesión en Cuenta para sincronizar)." }
+                ?? "Quitado de Guardado."
+        }
+
+        isUpdatingLike = false
+    }
+
     private func toggleFavorite(_ current: JKAnimeSeriesDetail) async {
         isUpdatingLike = true
         likeBanner = nil
 
         let currentLiked = current.isLikedOnServer || favorites.isFavorite(current.seriesURL)
-        let targetLiked = !currentLiked
+        let targetStatus: JKSaveStatus? = currentLiked ? nil : .favorito
 
         if session.isSignedIn, let animeID = current.animeID {
             do {
-                try await JKNetworkClient.shared.saveFavoriteState(liked: targetLiked, detail: current, animeID: animeID)
-                detail?.isLikedOnServer = targetLiked
-                favorites.setFavorite(targetLiked, detail: current)
-                likeBanner = targetLiked
+                try await JKNetworkClient.shared.saveAnimeStatus(status: targetStatus, detail: current, animeID: animeID)
+                detail?.isLikedOnServer = !currentLiked
+                detail?.savedStatusOnServer = targetStatus
+                favorites.setFavorite(!currentLiked, detail: current)
+                savedStore.setStatus(targetStatus, detail: current)
+                likeBanner = !currentLiked
                     ? "Guardado en Me gusta y sincronizado con jkanime.net."
                     : "Quitado de Me gusta en jkanime.net."
             } catch {
-                detail?.isLikedOnServer = targetLiked
-                favorites.setFavorite(targetLiked, detail: current)
+                detail?.isLikedOnServer = !currentLiked
+                favorites.setFavorite(!currentLiked, detail: current)
+                savedStore.setStatus(targetStatus, detail: current)
                 likeBanner = "Guardado localmente (\(error.localizedDescription))."
             }
         } else {
-            detail?.isLikedOnServer = targetLiked
-            favorites.setFavorite(targetLiked, detail: current)
-            likeBanner = targetLiked
+            detail?.isLikedOnServer = !currentLiked
+            favorites.setFavorite(!currentLiked, detail: current)
+            savedStore.setStatus(targetStatus, detail: current)
+            likeBanner = !currentLiked
                 ? "Guardado en Me gusta (inicia sesión en Cuenta para sincronizar)."
                 : "Quitado de Me gusta."
         }

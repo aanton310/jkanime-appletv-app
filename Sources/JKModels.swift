@@ -42,6 +42,47 @@ struct JKEpisodeEntry: Identifiable, Hashable {
     let thumbnailURL: URL?
 }
 
+enum JKSaveStatus: Int, CaseIterable, Codable, Hashable, Identifiable {
+    case guardado = 0
+    case mirando = 1
+    case visto = 2
+    case porVer = 3
+    case favorito = 4
+
+    var id: Int { rawValue }
+
+    var title: String {
+        switch self {
+        case .guardado: return "Guardado"
+        case .mirando: return "Mirando"
+        case .visto: return "Visto"
+        case .porVer: return "Por ver"
+        case .favorito: return "Favorito"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .guardado: return "bookmark.fill"
+        case .mirando: return "eye.fill"
+        case .visto: return "checkmark.circle.fill"
+        case .porVer: return "pause.circle.fill"
+        case .favorito: return "heart.fill"
+        }
+    }
+}
+
+struct JKSavedAnimeItem: Identifiable, Codable, Hashable {
+    let id: String
+    let animeID: String?
+    let title: String
+    let seriesURL: URL
+    let posterURL: URL?
+    let typeLabel: String
+    var status: JKSaveStatus
+    let savedAt: Date
+}
+
 struct JKAnimeSeriesDetail: Identifiable, Hashable {
     let id: String
     let animeID: String?
@@ -61,6 +102,7 @@ struct JKAnimeSeriesDetail: Identifiable, Hashable {
     let genres: [String]
     let episodes: [JKEpisodeEntry]
     var isLikedOnServer: Bool
+    var savedStatusOnServer: JKSaveStatus?
 }
 
 struct JKFavoriteAnime: Identifiable, Codable, Hashable {

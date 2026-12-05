@@ -41,6 +41,13 @@ struct JKRootTabContainer: View {
                     Label("Directorio", systemImage: "square.grid.2x2.fill")
                 }
 
+                JKSavedScreen(
+                    onOpenSeries: openSeries
+                )
+                .tabItem {
+                    Label("Guardado", systemImage: "bookmark.fill")
+                }
+
                 JKFavoritesScreen(
                     onOpenSeries: openSeries
                 )
@@ -68,6 +75,7 @@ struct JKRootTabContainer: View {
                         Label("Cuenta", systemImage: sessionStore.isSignedIn ? "person.crop.circle.fill" : "person.crop.circle")
                     }
             }
+            .tabViewStyle(.sidebarAdaptable)
             .navigationDestination(for: JKNavigationTarget.self) { target in
                 JKSeriesDetailScreen(seriesURL: target.url, onPlayEpisode: playOrChooseSource)
             }

@@ -29,6 +29,7 @@ struct JKHomePayload {
 struct JKRemoteLibraryPayload {
     let profile: JKAccountProfile?
     let favorites: [JKAnimeSummary]
+    let savedItems: [JKSavedAnimeItem]
     let history: [JKHistoryEntry]
 }
 
@@ -183,7 +184,7 @@ final class JKNetworkClient {
         let (userData, userResp) = try await session.data(for: userReq)
 
         if let http = userResp as? HTTPURLResponse, http.statusCode == 401 {
-            return JKRemoteLibraryPayload(profile: nil, favorites: [], history: [])
+            return JKRemoteLibraryPayload(profile: nil, favorites: [], savedItems: [], history: [])
         }
 
         var username = fallbackIdentifier
@@ -191,10 +192,10 @@ final class JKNetworkClient {
 
         if let dict = try? JSONSerialization.jsonObject(with: userData) as? [String: Any] {
             if let auth = dict["authenticated"] as? Bool, !auth {
-                return JKRemoteLibraryPayload(profile: nil, favorites: [], history: [])
+                return JKRemoteLibraryPayload(profile: nil, favorites: [], savedItems: [], history: [])
             }
             if let msg = dict["message"] as? String, msg.lowercased().contains("unauthenticated") {
-                return JKRemoteLibraryPayload(profile: nil, favorites: [], history: [])
+                return JKRemoteLibraryPayload(profile: nil, favorites: [], savedItems: [], history: [])
             }
 
             username = (dict["usuario"] as? String)
@@ -207,9 +208,11 @@ final class JKNetworkClient {
         }
 
         async let favTask = fetchRemoteFavorites()
+        async let savedTask = fetchRemoteSavedAnimes(tag: nil)
         async let histTask = fetchRemoteHistory()
 
         let favs = (try? await favTask) ?? []
+        let saved = (try? await savedTask) ?? []
         let hist = (try? await histTask) ?? []
 
         let profile = JKAccountProfile(
@@ -218,24 +221,26 @@ final class JKNetworkClient {
             identifier: fallbackIdentifier,
             token: cachedToken.isEmpty ? (cookieValue(named: "jkauth") ?? "true") : cachedToken
         )
-        return JKRemoteLibraryPayload(profile: profile, favorites: favs, history: hist)
+        return JKRemoteLibraryPayload(profile: profile, favorites: favs, savedItems: saved, history: hist)
     }
 
-    func checkIsFavorite(animeID: String) async -> Bool {
-        guard let url = URL(string: "https://login.jkanime.net/api/es_guardado") else { return false }
+    func checkSavedStatus(animeID: String) async -> JKSaveStatus? {
+        guard let url = URL(string: "https://login.jkanime.net/api/es_guardado") else { return nil }
         let token = cookieValue(named: "jkauth") ?? ""
         let req = makeAJAXPostRequest(url: url, csrfToken: nil, pairs: [
             ("id", animeID),
             ("api_token", token)
         ])
-        guard let (data, _) = try? await session.data(for: req) else { return false }
-        let trimmed = (String(data: data, encoding: .utf8) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed == "4" || trimmed == "\"4\""
+        guard let (data, _) = try? await session.data(for: req) else { return nil }
+        let trimmed = (String(data: data, encoding: .utf8) ?? "")
+            .trimmingCharacters(in: CharacterSet(charactersIn: "\" \n\r\t"))
+        guard let code = Int(trimmed) else { return nil }
+        return JKSaveStatus(rawValue: code)
     }
 
-    func saveFavoriteState(liked: Bool, detail: JKAnimeSeriesDetail, animeID: String) async throws {
+    func saveAnimeStatus(status: JKSaveStatus?, detail: JKAnimeSeriesDetail, animeID: String) async throws {
         let token = cookieValue(named: "jkauth") ?? ""
-        if liked {
+        if let status {
             guard let url = URL(string: "https://login.jkanime.net/api/guardar_anime") else {
                 throw JKClientError.invalidURL
             }
@@ -260,12 +265,12 @@ final class JKNetworkClient {
             let req = makeAJAXPostRequest(url: url, csrfToken: nil, pairs: [
                 ("ainfo", ainfoStr),
                 ("id", animeID),
-                ("tag", "4"),
+                ("tag", "\(status.rawValue)"),
                 ("api_token", token)
             ])
             let (data, resp) = try await session.data(for: req)
             if let http = resp as? HTTPURLResponse, http.statusCode >= 400 {
-                throw JKClientError.httpError("No se pudo guardar en Me gusta (HTTP \(http.statusCode)).")
+                throw JKClientError.httpError("No se pudo guardar en \(status.title) (HTTP \(http.statusCode)).")
             }
             let raw = String(data: data, encoding: .utf8) ?? ""
             if raw == "token" || raw == "\"token\"" {
@@ -281,9 +286,53 @@ final class JKNetworkClient {
             ])
             let (_, resp) = try await session.data(for: req)
             if let http = resp as? HTTPURLResponse, http.statusCode >= 400 {
-                throw JKClientError.httpError("No se pudo quitar de Me gusta (HTTP \(http.statusCode)).")
+                throw JKClientError.httpError("No se pudo quitar de Guardado (HTTP \(http.statusCode)).")
             }
         }
+    }
+
+    func fetchRemoteSavedAnimes(tag: JKSaveStatus?) async throws -> [JKSavedAnimeItem] {
+        let tagParam = tag.map { "\($0.rawValue)" } ?? "none"
+        guard let url = URL(string: "https://login.jkanime.net/api/animes?orden=none&tag=\(tagParam)&tipo=none&filtro=fecha&estado=none&p=1") else {
+            return []
+        }
+        let token = cookieValue(named: "jkauth") ?? ""
+        let req = makeAJAXPostRequest(url: url, csrfToken: nil, pairs: [("api_token", token)])
+        let (data, _) = try await session.data(for: req)
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let rows = json["data"] as? [[String: Any]] else {
+            return []
+        }
+
+        var list: [JKSavedAnimeItem] = []
+        for row in rows {
+            guard let infoStr = row["info"] as? String,
+                  let infoData = infoStr.data(using: .utf8),
+                  let info = try? JSONSerialization.jsonObject(with: infoData) as? [String: Any],
+                  let rawURL = info["url"] as? String,
+                  let seriesURL = resolveURL(rawURL),
+                  let title = info["title"] as? String else {
+                continue
+            }
+            let thumb = (info["thumb"] as? String).flatMap { resolveCDNURL($0) }
+            let tipo = (info["tipo"] as? String) ?? "Serie"
+            let rawTag = (row["tag"] as? Int) ?? Int("\(row["tag"] ?? "")") ?? (tag?.rawValue ?? 0)
+            let status = JKSaveStatus(rawValue: rawTag) ?? tag ?? .guardado
+            let animeID = (row["anime_id"] as? Int).map { "\($0)" } ?? (row["id"] as? Int).map { "\($0)" }
+            let key = JKHistoryStore.normalize(seriesURL)
+
+            list.append(JKSavedAnimeItem(
+                id: key,
+                animeID: animeID,
+                title: cleanText(title),
+                seriesURL: seriesURL,
+                posterURL: thumb,
+                typeLabel: cleanText(tipo),
+                status: status,
+                savedAt: Date()
+            ))
+        }
+        return list
     }
 
     func syncWatchedEpisode(slug: String, seriesTitle: String, episodeNumber: String, thumbFilename: String) async {
@@ -559,7 +608,8 @@ final class JKNetworkClient {
             score: score,
             genres: genres,
             episodes: episodes,
-            isLikedOnServer: false
+            isLikedOnServer: false,
+            savedStatusOnServer: nil
         )
     }
 

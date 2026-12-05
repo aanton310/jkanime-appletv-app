@@ -181,6 +181,76 @@ final class JKFavoritesStore: ObservableObject {
 }
 
 @MainActor
+final class JKSavedStore: ObservableObject {
+    static let shared = JKSavedStore()
+
+    @Published private(set) var items: [JKSavedAnimeItem] = []
+
+    private let storageKey = "jk_clean_saved_animes_v1"
+
+    private init() {
+        if let data = UserDefaults.standard.data(forKey: storageKey),
+           let decoded = try? JSONDecoder().decode([JKSavedAnimeItem].self, from: data) {
+            items = decoded
+        }
+    }
+
+    func status(for seriesURL: URL) -> JKSaveStatus? {
+        let key = JKHistoryStore.normalize(seriesURL)
+        return items.first(where: { $0.id == key })?.status
+    }
+
+    func setStatus(_ status: JKSaveStatus?, detail: JKAnimeSeriesDetail) {
+        let key = JKHistoryStore.normalize(detail.seriesURL)
+        if let status {
+            let entry = JKSavedAnimeItem(
+                id: key,
+                animeID: detail.animeID,
+                title: detail.title,
+                seriesURL: detail.seriesURL,
+                posterURL: detail.posterURL,
+                typeLabel: detail.type.isEmpty ? "Serie" : detail.type,
+                status: status,
+                savedAt: Date()
+            )
+            items.removeAll { $0.id == key }
+            items.insert(entry, at: 0)
+        } else {
+            items.removeAll { $0.id == key }
+        }
+        persist()
+    }
+
+    func mergeRemote(_ remoteItems: [JKSavedAnimeItem]) {
+        guard !remoteItems.isEmpty else { return }
+        var changed = false
+        for remote in remoteItems.reversed() {
+            if let existingIndex = items.firstIndex(where: { $0.id == remote.id }) {
+                if items[existingIndex].status != remote.status {
+                    items[existingIndex].status = remote.status
+                    changed = true
+                }
+            } else {
+                items.insert(remote, at: 0)
+                changed = true
+            }
+        }
+        if changed { persist() }
+    }
+
+    func remove(_ item: JKSavedAnimeItem) {
+        items.removeAll { $0.id == item.id }
+        persist()
+    }
+
+    private func persist() {
+        if let data = try? JSONEncoder().encode(items) {
+            UserDefaults.standard.set(data, forKey: storageKey)
+        }
+    }
+}
+
+@MainActor
 final class JKSessionStore: ObservableObject {
     static let shared = JKSessionStore()
 
@@ -233,6 +303,7 @@ final class JKSessionStore: ObservableObject {
                 profile = remoteProfile
                 persist(remoteProfile)
                 JKFavoritesStore.shared.mergeRemote(remote.favorites)
+                JKSavedStore.shared.mergeRemote(remote.savedItems)
                 JKHistoryStore.shared.mergeRemote(remote.history)
             } else {
                 // Only clear if the server explicitly answered Unauthenticated (session expired)

@@ -1,5 +1,127 @@
 import SwiftUI
 
+struct JKSavedScreen: View {
+    let onOpenSeries: (URL) -> Void
+
+    @ObservedObject private var savedStore = JKSavedStore.shared
+    @ObservedObject private var session = JKSessionStore.shared
+
+    @State private var selectedFilter: JKSaveStatus? = nil
+    @State private var isRefreshing = false
+
+    private let gridColumns = [
+        GridItem(.adaptive(minimum: 210, maximum: 250), spacing: 36)
+    ]
+
+    private var filteredItems: [JKSavedAnimeItem] {
+        guard let selectedFilter else { return savedStore.items }
+        return savedStore.items.filter { $0.status == selectedFilter }
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 26) {
+                HStack(spacing: 16) {
+                    Text("Guardado (\(filteredItems.count))")
+                        .font(.title2.weight(.bold))
+
+                    Spacer()
+
+                    if session.isSignedIn {
+                        Button {
+                            Task { await refreshFromServer() }
+                        } label: {
+                            if isRefreshing {
+                                ProgressView()
+                            } else {
+                                Label("Sincronizar", systemImage: "arrow.triangle.2.circlepath")
+                            }
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(isRefreshing)
+                    } else {
+                        Label("Guardado local (inicia sesión en Cuenta para sincronizar)", systemImage: "person.crop.circle.badge.exclamationmark")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.horizontal, 40)
+
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 14) {
+                        Button("Todos") {
+                            selectedFilter = nil
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(selectedFilter == nil ? Color.accentColor : Color.white.opacity(0.16))
+
+                        ForEach(JKSaveStatus.allCases) { status in
+                            Button {
+                                selectedFilter = status
+                            } label: {
+                                Label(status.title, systemImage: status.systemImage)
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(selectedFilter == status ? Color.accentColor : Color.white.opacity(0.16))
+                        }
+                    }
+                    .padding(.horizontal, 40)
+                    .padding(.vertical, 8)
+                }
+                .scrollClipDisabled()
+
+                if filteredItems.isEmpty {
+                    VStack(spacing: 16) {
+                        Image(systemName: "bookmark.slash")
+                            .font(.system(size: 60))
+                            .foregroundStyle(.secondary)
+                        Text(selectedFilter == nil ? "Aún no tienes animes en Guardado" : "No hay animes en «\(selectedFilter!.title)»")
+                            .font(.title3.weight(.semibold))
+                        Text("Abre cualquier anime y selecciona el botón «Guardar» para añadirlo a tu lista.")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 90)
+                } else {
+                    LazyVGrid(columns: gridColumns, spacing: 44) {
+                        ForEach(filteredItems) { item in
+                            Button {
+                                onOpenSeries(item.seriesURL)
+                            } label: {
+                                JKPosterTile(
+                                    title: item.title,
+                                    subtitle: item.status.title,
+                                    imageURL: item.posterURL,
+                                    topBadge: item.typeLabel
+                                )
+                            }
+                            .buttonStyle(.card)
+                        }
+                    }
+                    .padding(.horizontal, 40)
+                }
+            }
+            .padding(.top, 56)
+            .padding(.bottom, 80)
+        }
+        .scrollClipDisabled()
+        .task {
+            if session.isSignedIn && savedStore.items.isEmpty {
+                await refreshFromServer()
+            }
+        }
+    }
+
+    private func refreshFromServer() async {
+        isRefreshing = true
+        if let remote = try? await JKNetworkClient.shared.fetchRemoteSavedAnimes(tag: nil) {
+            savedStore.mergeRemote(remote)
+        }
+        isRefreshing = false
+    }
+}
+
 struct JKFavoritesScreen: View {
     let onOpenSeries: (URL) -> Void
 
@@ -207,6 +329,7 @@ struct JKHistoryScreen: View {
 
 struct JKAccountScreen: View {
     @ObservedObject private var session = JKSessionStore.shared
+    @ObservedObject private var savedStore = JKSavedStore.shared
     @ObservedObject private var favorites = JKFavoritesStore.shared
     @ObservedObject private var history = JKHistoryStore.shared
 
@@ -255,6 +378,7 @@ struct JKAccountScreen: View {
             }
 
             HStack(spacing: 24) {
+                statTile(title: "Guardados", value: "\(savedStore.items.count)", icon: "bookmark.fill")
                 statTile(title: "Me gusta", value: "\(favorites.items.count)", icon: "heart.fill")
                 statTile(title: "Vistos", value: "\(history.entries.count)", icon: "clock.fill")
             }
