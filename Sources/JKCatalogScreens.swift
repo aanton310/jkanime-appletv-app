@@ -22,6 +22,60 @@ enum JKDirectorySection: String, CaseIterable, Identifiable {
     }
 }
 
+private struct JKAnimeGridSection: View {
+    let items: [JKAnimeSummary]
+    let hasMore: Bool
+    let isLoadingMore: Bool
+    let nextPage: Int
+    let onOpenSeries: (URL) -> Void
+    let onLoadMore: () -> Void
+
+    private let gridColumns = [
+        GridItem(.adaptive(minimum: 220, maximum: 256), spacing: 36)
+    ]
+
+    var body: some View {
+        VStack(spacing: 26) {
+            LazyVGrid(columns: gridColumns, spacing: 44) {
+                ForEach(items) { anime in
+                    Button {
+                        onOpenSeries(anime.seriesURL)
+                    } label: {
+                        JKPosterTile(
+                            title: anime.title,
+                            subtitle: anime.statusLabel,
+                            imageURL: anime.posterURL,
+                            topBadge: anime.typeLabel,
+                            secondaryBadge: anime.isLatino ? "LAT" : ""
+                        )
+                    }
+                    .buttonStyle(.card)
+                }
+            }
+            .padding(.horizontal, 40)
+
+            if hasMore {
+                HStack {
+                    Spacer()
+                    Button {
+                        onLoadMore()
+                    } label: {
+                        if isLoadingMore {
+                            ProgressView()
+                        } else {
+                            Label("Cargar página \(nextPage)", systemImage: "plus.circle.fill")
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(isLoadingMore)
+                    Spacer()
+                }
+                .padding(.top, 10)
+            }
+        }
+    }
+}
+
 struct JKDirectoryScreen: View {
     let onOpenSeries: (URL) -> Void
 
@@ -33,15 +87,17 @@ struct JKDirectoryScreen: View {
     @State private var isLoading = false
     @State private var errorMessage: String?
 
-    private let gridColumns = [
-        GridItem(.adaptive(minimum: 210, maximum: 250), spacing: 36)
-    ]
-
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 28) {
+            VStack(alignment: .leading, spacing: 26) {
+                JKSectionHeader(
+                    title: "Directorio · \(section.rawValue)",
+                    subtitle: items.isEmpty ? nil : "\(items.count) títulos",
+                    systemImage: "square.grid.2x2.fill"
+                )
+
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 16) {
+                    HStack(spacing: 14) {
                         ForEach(JKDirectorySection.allCases) { item in
                             Button(item.rawValue) {
                                 section = item
@@ -55,6 +111,8 @@ struct JKDirectoryScreen: View {
                     .padding(.vertical, 12)
                 }
                 .scrollClipDisabled()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .focusSection()
 
                 if isLoading && items.isEmpty && scheduleDays.isEmpty {
                     VStack(spacing: 16) {
@@ -80,9 +138,7 @@ struct JKDirectoryScreen: View {
                     LazyVStack(alignment: .leading, spacing: 36) {
                         ForEach(scheduleDays) { day in
                             VStack(alignment: .leading, spacing: 14) {
-                                Text(day.dayName)
-                                    .font(.title3.weight(.bold))
-                                    .padding(.horizontal, 40)
+                                JKSectionHeader(title: day.dayName, subtitle: "\(day.items.count)", systemImage: "calendar")
 
                                 ScrollView(.horizontal, showsIndicators: false) {
                                     LazyHStack(spacing: 28) {
@@ -105,48 +161,21 @@ struct JKDirectoryScreen: View {
                                 }
                                 .scrollClipDisabled()
                             }
+                            .focusSection()
                         }
                     }
                 } else {
-                    LazyVGrid(columns: gridColumns, spacing: 44) {
-                        ForEach(items) { anime in
-                            Button {
-                                onOpenSeries(anime.seriesURL)
-                            } label: {
-                                JKPosterTile(
-                                    title: anime.title,
-                                    subtitle: anime.statusLabel,
-                                    imageURL: anime.posterURL,
-                                    topBadge: anime.typeLabel,
-                                    secondaryBadge: anime.isLatino ? "LAT" : ""
-                                )
-                            }
-                            .buttonStyle(.card)
-                        }
-                    }
-                    .padding(.horizontal, 40)
-
-                    if hasMore {
-                        HStack {
-                            Spacer()
-                            Button {
-                                Task { await loadMore() }
-                            } label: {
-                                if isLoading {
-                                    ProgressView()
-                                } else {
-                                    Label("Cargar página \(page + 1)", systemImage: "plus.circle")
-                                }
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .disabled(isLoading)
-                            Spacer()
-                        }
-                        .padding(.top, 20)
-                    }
+                    JKAnimeGridSection(
+                        items: items,
+                        hasMore: hasMore,
+                        isLoadingMore: isLoading,
+                        nextPage: page + 1,
+                        onOpenSeries: onOpenSeries,
+                        onLoadMore: { Task { await loadMore() } }
+                    )
                 }
             }
-            .padding(.top, 56)
+            .padding(.top, 46)
             .padding(.bottom, 80)
         }
         .scrollClipDisabled()
@@ -200,18 +229,25 @@ struct JKSearchScreen: View {
     let onOpenSeries: (URL) -> Void
 
     @State private var query = ""
+    @State private var activeQuery = ""
     @State private var results: [JKAnimeSummary] = []
+    @State private var page = 1
+    @State private var hasMore = false
     @State private var isSearching = false
     @State private var didSearch = false
     @State private var errorMessage: String?
 
-    private let gridColumns = [
-        GridItem(.adaptive(minimum: 210, maximum: 250), spacing: 36)
-    ]
+    private let quickSuggestions = ["One Piece", "Naruto", "Solo Leveling", "Dragon Ball", "Bleach", "Attack on Titan"]
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 28) {
+            VStack(alignment: .leading, spacing: 26) {
+                JKSectionHeader(
+                    title: "Buscar en JKAnime",
+                    subtitle: results.isEmpty ? nil : "\(results.count) resultados",
+                    systemImage: "magnifyingglass"
+                )
+
                 HStack(spacing: 18) {
                     TextField("Buscar anime en JKAnime…", text: $query)
                         .autocorrectionDisabled(true)
@@ -228,8 +264,25 @@ struct JKSearchScreen: View {
                     .disabled(isSearching || query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
                 .padding(.horizontal, 40)
+                .focusSection()
 
-                if isSearching {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 14) {
+                        ForEach(quickSuggestions, id: \.self) { term in
+                            Button(term) {
+                                query = term
+                                Task { await performSearch() }
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                    }
+                    .padding(.horizontal, 40)
+                    .padding(.vertical, 6)
+                }
+                .scrollClipDisabled()
+                .focusSection()
+
+                if isSearching && results.isEmpty {
                     VStack(spacing: 16) {
                         ProgressView().scaleEffect(1.4)
                         Text("Buscando en JKAnime…")
@@ -238,44 +291,48 @@ struct JKSearchScreen: View {
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.top, 90)
-                } else if let errorMessage {
-                    Text(errorMessage)
-                        .font(.headline)
-                        .foregroundStyle(.red)
-                        .padding(.horizontal, 40)
+                } else if let errorMessage, results.isEmpty {
+                    VStack(spacing: 16) {
+                        Text(errorMessage)
+                            .font(.headline)
+                            .foregroundStyle(.red)
+                        Button("Reintentar") {
+                            Task { await performSearch() }
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                    .padding(.horizontal, 40)
                 } else if didSearch && results.isEmpty {
-                    Text("No se encontraron resultados para «\(query)».")
+                    Text("No se encontraron resultados para «\(activeQuery)».")
                         .font(.headline)
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 40)
                         .padding(.top, 50)
                 } else if results.isEmpty {
-                    Text("Escribe o dicta el nombre de un anime y presiona «Buscar».")
+                    Text("Escribe el nombre de un anime o selecciona una sugerencia rápida.")
                         .font(.headline)
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 40)
                         .padding(.top, 50)
                 } else {
-                    LazyVGrid(columns: gridColumns, spacing: 44) {
-                        ForEach(results) { anime in
-                            Button {
-                                onOpenSeries(anime.seriesURL)
-                            } label: {
-                                JKPosterTile(
-                                    title: anime.title,
-                                    subtitle: anime.statusLabel,
-                                    imageURL: anime.posterURL,
-                                    topBadge: anime.typeLabel,
-                                    secondaryBadge: anime.isLatino ? "LAT" : ""
-                                )
-                            }
-                            .buttonStyle(.card)
-                        }
+                    if let errorMessage {
+                        Text(errorMessage)
+                            .font(.callout)
+                            .foregroundStyle(.red)
+                            .padding(.horizontal, 40)
                     }
-                    .padding(.horizontal, 40)
+
+                    JKAnimeGridSection(
+                        items: results,
+                        hasMore: hasMore,
+                        isLoadingMore: isSearching,
+                        nextPage: page + 1,
+                        onOpenSeries: onOpenSeries,
+                        onLoadMore: { Task { await loadMoreResults() } }
+                    )
                 }
             }
-            .padding(.top, 56)
+            .padding(.top, 46)
             .padding(.bottom, 80)
         }
         .scrollClipDisabled()
@@ -284,11 +341,34 @@ struct JKSearchScreen: View {
     private func performSearch() async {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
+        activeQuery = trimmed
+        page = 1
+        hasMore = false
+        results = []
         isSearching = true
         didSearch = true
         errorMessage = nil
         do {
-            results = try await JKNetworkClient.shared.search(query: trimmed)
+            let res = try await JKNetworkClient.shared.search(query: trimmed, page: 1)
+            results = res.items
+            hasMore = res.hasNextPage
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+        isSearching = false
+    }
+
+    private func loadMoreResults() async {
+        guard !isSearching, hasMore, !activeQuery.isEmpty else { return }
+        isSearching = true
+        errorMessage = nil
+        let nextPage = page + 1
+        do {
+            let res = try await JKNetworkClient.shared.search(query: activeQuery, page: nextPage)
+            let existing = Set(results.map(\.id))
+            results.append(contentsOf: res.items.filter { !existing.contains($0.id) })
+            page = nextPage
+            hasMore = res.hasNextPage
         } catch {
             errorMessage = error.localizedDescription
         }

@@ -100,9 +100,16 @@ struct JKAnimeSeriesDetail: Identifiable, Hashable {
     let quality: String
     let score: String
     let genres: [String]
-    let episodes: [JKEpisodeEntry]
+    var episodes: [JKEpisodeEntry]
+    let totalEpisodePages: Int
+    var loadedEpisodePages: Set<Int>
     var isLikedOnServer: Bool
     var savedStatusOnServer: JKSaveStatus?
+
+    var remainingEpisodePages: [Int] {
+        guard totalEpisodePages > 1 else { return [] }
+        return (1...totalEpisodePages).reversed().filter { !loadedEpisodePages.contains($0) }
+    }
 }
 
 struct JKFavoriteAnime: Identifiable, Codable, Hashable {
@@ -137,8 +144,9 @@ enum JKServerKind: String, Hashable {
     case desu = "Desu"
     case magi = "Magi"
     case jkplayer = "JKPlayer"
-    case voe = "VOE"
+    case savefiles = "SaveFiles"
     case mediafire = "MediaFire"
+    case voe = "VOE"
     case unsupported = "Otro"
 
     var supportsNativeTVPlayback: Bool {

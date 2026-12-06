@@ -3,6 +3,12 @@ import SwiftUI
 struct JKSheetEpisodeTarget: Identifiable {
     let id = UUID()
     let episodeURL: URL
+    let initialError: String?
+
+    init(episodeURL: URL, initialError: String? = nil) {
+        self.episodeURL = episodeURL
+        self.initialError = initialError
+    }
 }
 
 @main
@@ -25,57 +31,61 @@ struct JKRootTabContainer: View {
 
     var body: some View {
         NavigationStack(path: $navigationPath) {
-            TabView {
-                JKHomeScreen(
-                    onOpenSeries: openSeries,
-                    onPlayEpisode: playOrChooseSource
-                )
-                .tabItem {
-                    Label("Inicio", systemImage: "house.fill")
-                }
+            ZStack {
+                JKAmbientBackground()
 
-                JKDirectoryScreen(
-                    onOpenSeries: openSeries
-                )
-                .tabItem {
-                    Label("Directorio", systemImage: "square.grid.2x2.fill")
-                }
-
-                JKSavedScreen(
-                    onOpenSeries: openSeries
-                )
-                .tabItem {
-                    Label("Guardado", systemImage: "bookmark.fill")
-                }
-
-                JKFavoritesScreen(
-                    onOpenSeries: openSeries
-                )
-                .tabItem {
-                    Label("Me gusta", systemImage: "heart.fill")
-                }
-
-                JKHistoryScreen(
-                    onOpenSeries: openSeries,
-                    onPlayEpisode: playOrChooseSource
-                )
-                .tabItem {
-                    Label("Historial", systemImage: "clock.arrow.circlepath")
-                }
-
-                JKSearchScreen(
-                    onOpenSeries: openSeries
-                )
-                .tabItem {
-                    Label("Buscar", systemImage: "magnifyingglass")
-                }
-
-                JKAccountScreen()
+                TabView {
+                    JKHomeScreen(
+                        onOpenSeries: openSeries,
+                        onPlayEpisode: playOrChooseSource
+                    )
                     .tabItem {
-                        Label("Cuenta", systemImage: sessionStore.isSignedIn ? "person.crop.circle.fill" : "person.crop.circle")
+                        Label("Inicio", systemImage: "house.fill")
                     }
+
+                    JKDirectoryScreen(
+                        onOpenSeries: openSeries
+                    )
+                    .tabItem {
+                        Label("Directorio", systemImage: "square.grid.2x2.fill")
+                    }
+
+                    JKSavedScreen(
+                        onOpenSeries: openSeries
+                    )
+                    .tabItem {
+                        Label("Guardado", systemImage: "bookmark.fill")
+                    }
+
+                    JKFavoritesScreen(
+                        onOpenSeries: openSeries
+                    )
+                    .tabItem {
+                        Label("Me gusta", systemImage: "heart.fill")
+                    }
+
+                    JKHistoryScreen(
+                        onOpenSeries: openSeries,
+                        onPlayEpisode: playOrChooseSource
+                    )
+                    .tabItem {
+                        Label("Historial", systemImage: "clock.arrow.circlepath")
+                    }
+
+                    JKSearchScreen(
+                        onOpenSeries: openSeries
+                    )
+                    .tabItem {
+                        Label("Buscar", systemImage: "magnifyingglass")
+                    }
+
+                    JKAccountScreen()
+                        .tabItem {
+                            Label("Cuenta", systemImage: sessionStore.isSignedIn ? "person.crop.circle.fill" : "person.crop.circle")
+                        }
+                }
+                .tabViewStyle(.sidebarAdaptable)
             }
-            .tabViewStyle(.sidebarAdaptable)
             .navigationDestination(for: JKNavigationTarget.self) { target in
                 JKSeriesDetailScreen(seriesURL: target.url, onPlayEpisode: playOrChooseSource)
             }
@@ -88,13 +98,17 @@ struct JKRootTabContainer: View {
         .sheet(item: $sheetEpisodeTarget) { target in
             JKSourcePickerSheet(
                 episodeURL: target.episodeURL,
+                initialError: target.initialError,
                 onOpenSeries: openSeries,
                 onPlayEpisode: playOrChooseSource,
                 onPlayVideo: { video in activeVideo = video }
             )
         }
         .fullScreenCover(item: $activeVideo) { video in
-            JKFullScreenPlayerView(video: video)
+            JKFullScreenPlayerView(video: video) { failedMessage in
+                activeVideo = nil
+                resolveError = failedMessage
+            }
         }
         .alert("Error de reproducción", isPresented: Binding(
             get: { resolveError != nil },
@@ -125,7 +139,10 @@ struct JKRootTabContainer: View {
                 activeVideo = video
             } catch {
                 isResolvingVideo = false
-                sheetEpisodeTarget = JKSheetEpisodeTarget(episodeURL: episodeURL)
+                sheetEpisodeTarget = JKSheetEpisodeTarget(
+                    episodeURL: episodeURL,
+                    initialError: error.localizedDescription
+                )
             }
         }
     }

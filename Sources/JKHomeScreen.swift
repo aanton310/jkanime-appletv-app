@@ -44,6 +44,8 @@ struct JKHomeScreen: View {
                     .frame(maxWidth: .infinity)
                     .padding(.top, 120)
                 } else {
+                    brandTopBar
+
                     if !heroes.isEmpty {
                         heroShelf
                     }
@@ -61,7 +63,7 @@ struct JKHomeScreen: View {
                     }
                 }
             }
-            .padding(.top, 56)
+            .padding(.top, 36)
             .padding(.bottom, 80)
         }
         .scrollClipDisabled()
@@ -72,11 +74,28 @@ struct JKHomeScreen: View {
         }
     }
 
+    private var brandTopBar: some View {
+        HStack(spacing: 16) {
+            Image("JKAnimeLogo")
+                .resizable()
+                .scaledToFit()
+                .frame(height: 44)
+
+            Label("jkanime.net · Sin anuncios", systemImage: "checkmark.shield.fill")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.green)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(.white.opacity(0.08), in: Capsule())
+
+            Spacer()
+        }
+        .padding(.horizontal, 40)
+    }
+
     private var heroShelf: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Destacados")
-                .font(.title3.weight(.bold))
-                .padding(.horizontal, 40)
+            JKSectionHeader(title: "Destacados", subtitle: "\(heroes.count)", systemImage: "sparkles")
 
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 32) {
@@ -94,6 +113,7 @@ struct JKHomeScreen: View {
             }
             .scrollClipDisabled()
         }
+        .focusSection()
     }
 
     private func heroCard(_ hero: JKHeroHighlight) -> some View {
@@ -106,7 +126,7 @@ struct JKHomeScreen: View {
                     Color.white.opacity(0.08)
                 }
             }
-            .frame(width: 760, height: 340)
+            .frame(width: 780, height: 356)
             .clipped()
 
             LinearGradient(
@@ -115,32 +135,36 @@ struct JKHomeScreen: View {
                 endPoint: .bottom
             )
 
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 10) {
                 if !hero.badge.isEmpty {
                     Text(hero.badge)
                         .font(.caption2.weight(.bold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 12)
-                        .padding(.vertical, 4)
+                        .padding(.vertical, 5)
                         .background(Color.accentColor, in: Capsule())
                 }
 
                 Text(hero.title)
-                    .font(.title3.weight(.bold))
+                    .font(.title2.weight(.bold))
                     .foregroundStyle(.white)
                     .lineLimit(1)
 
                 if !hero.synopsis.isEmpty {
                     Text(hero.synopsis)
-                        .font(.caption)
-                        .foregroundStyle(.white.opacity(0.8))
+                        .font(.callout)
+                        .foregroundStyle(.white.opacity(0.84))
                         .lineLimit(2)
                 }
             }
-            .padding(28)
+            .padding(30)
         }
-        .frame(width: 760, height: 340)
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .frame(width: 780, height: 356)
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .strokeBorder(.white.opacity(0.16), lineWidth: 1)
+        )
     }
 
     private var continueWatchingShelf: some View {
@@ -156,9 +180,7 @@ struct JKHomeScreen: View {
             )
         }
         return VStack(alignment: .leading, spacing: 14) {
-            Text("Continuar viendo")
-                .font(.title3.weight(.bold))
-                .padding(.horizontal, 40)
+            JKSectionHeader(title: "Continuar viendo", subtitle: "\(history.entries.count)", systemImage: "play.circle.fill")
 
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 28) {
@@ -176,13 +198,12 @@ struct JKHomeScreen: View {
             }
             .scrollClipDisabled()
         }
+        .focusSection()
     }
 
     private var episodesShelf: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Últimos episodios")
-                .font(.title3.weight(.bold))
-                .padding(.horizontal, 40)
+            JKSectionHeader(title: "Últimos episodios", subtitle: "\(latestEpisodes.count)", systemImage: "sparkles.tv.fill")
 
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 28) {
@@ -200,13 +221,12 @@ struct JKHomeScreen: View {
             }
             .scrollClipDisabled()
         }
+        .focusSection()
     }
 
     private var topShelf: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Top animes")
-                .font(.title3.weight(.bold))
-                .padding(.horizontal, 40)
+            JKSectionHeader(title: "Top animes", subtitle: "\(topAnimes.count)", systemImage: "flame.fill")
 
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 28) {
@@ -230,6 +250,7 @@ struct JKHomeScreen: View {
             }
             .scrollClipDisabled()
         }
+        .focusSection()
     }
 
     private func load() async {

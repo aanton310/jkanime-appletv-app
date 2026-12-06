@@ -11,6 +11,7 @@ struct JKSeriesDetailScreen: View {
 
     @State private var detail: JKAnimeSeriesDetail?
     @State private var isLoading = true
+    @State private var isLoadingMoreEpisodes = false
     @State private var isUpdatingLike = false
     @State private var showSaveDialog = false
     @State private var likeBanner: String?
@@ -26,7 +27,7 @@ struct JKSeriesDetailScreen: View {
                         .foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if let errorMessage {
+            } else if let errorMessage, detail == nil {
                 VStack(spacing: 18) {
                     Text(errorMessage)
                         .font(.headline)
@@ -38,19 +39,19 @@ struct JKSeriesDetailScreen: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let detail {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 40) {
+                    VStack(alignment: .leading, spacing: 42) {
                         headerSection(detail)
                         episodesSection(detail)
                     }
                     .padding(.horizontal, 60)
-                    .padding(.vertical, 44)
+                    .padding(.vertical, 48)
                 }
                 .scrollClipDisabled()
             }
         }
         .background {
             ZStack {
-                Color(red: 0.05, green: 0.07, blue: 0.12)
+                JKAmbientBackground()
                 if let posterURL = detail?.posterURL {
                     GeometryReader { geo in
                         AsyncImage(url: posterURL) { phase in
@@ -61,10 +62,15 @@ struct JKSeriesDetailScreen: View {
                                     .frame(width: geo.size.width, height: geo.size.height)
                                     .clipped()
                                     .blur(radius: 56)
-                                    .opacity(0.32)
+                                    .opacity(0.30)
                             }
                         }
                     }
+                    LinearGradient(
+                        colors: [.black.opacity(0.25), .black.opacity(0.75)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
                 }
             }
             .ignoresSafeArea()
@@ -80,7 +86,7 @@ struct JKSeriesDetailScreen: View {
         let isLiked = detail.isLikedOnServer || favorites.isFavorite(detail.seriesURL)
         let currentSaveStatus = detail.savedStatusOnServer ?? savedStore.status(for: detail.seriesURL)
 
-        return HStack(alignment: .top, spacing: 44) {
+        return HStack(alignment: .top, spacing: 46) {
             AsyncImage(url: detail.posterURL) { phase in
                 switch phase {
                 case .success(let img):
@@ -89,38 +95,42 @@ struct JKSeriesDetailScreen: View {
                     Color.white.opacity(0.1)
                 }
             }
-            .frame(width: 300, height: 430)
-            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-            .shadow(radius: 20)
+            .frame(width: 310, height: 446)
+            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .strokeBorder(.white.opacity(0.2), lineWidth: 1)
+            )
+            .shadow(radius: 24)
 
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 18) {
                 Text(detail.title)
                     .font(.largeTitle.weight(.bold))
 
-                HStack(spacing: 12) {
-                    if !detail.status.isEmpty { chip(detail.status) }
+                HStack(spacing: 10) {
+                    if !detail.status.isEmpty { chip(detail.status, highlight: true) }
                     if !detail.type.isEmpty { chip(detail.type) }
                     if !detail.episodeCount.isEmpty { chip("\(detail.episodeCount) eps") }
                     if !detail.quality.isEmpty { chip(detail.quality) }
-                    if !detail.score.isEmpty { chip("★ \(detail.score)") }
+                    if !detail.score.isEmpty { chip("★ \(detail.score)", starGold: true) }
                     if !detail.studio.isEmpty { chip(detail.studio) }
                 }
                 .lineLimit(1)
 
                 if !detail.genres.isEmpty {
                     Text(detail.genres.joined(separator: " · "))
-                        .font(.callout.weight(.medium))
+                        .font(.callout.weight(.semibold))
                         .foregroundStyle(Color.accentColor)
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
                 Text(detail.synopsis)
-                    .font(.body)
+                    .font(.callout)
                     .foregroundStyle(.secondary)
-                    .lineLimit(5)
+                    .lineLimit(6)
                     .fixedSize(horizontal: false, vertical: true)
 
-                HStack(spacing: 20) {
+                HStack(spacing: 18) {
                     if let first = detail.episodes.last {
                         Button {
                             onPlayEpisode(first.episodeURL)
@@ -190,12 +200,34 @@ struct JKSeriesDetailScreen: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .focusSection()
     }
 
     private func episodesSection(_ detail: JKAnimeSeriesDetail) -> some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Text("Episodios (\(detail.episodes.count))")
-                .font(.title2.weight(.bold))
+        let remainingPages = detail.remainingEpisodePages
+
+        return VStack(alignment: .leading, spacing: 20) {
+            HStack {
+                Text("Episodios (\(detail.episodes.count))")
+                    .font(.title2.weight(.bold))
+
+                Spacer()
+
+                if !remainingPages.isEmpty {
+                    Button {
+                        Task { await loadMoreEpisodes(detail) }
+                    } label: {
+                        if isLoadingMoreEpisodes {
+                            ProgressView()
+                        } else {
+                            Label("Cargar episodios anteriores (\(remainingPages.count) pág.)", systemImage: "arrow.down.circle.fill")
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(isLoadingMoreEpisodes)
+                }
+            }
+            .focusSection()
 
             LazyVStack(spacing: 14) {
                 ForEach(detail.episodes) { ep in
@@ -215,7 +247,16 @@ struct JKSeriesDetailScreen: View {
 
                             Spacer()
 
-                            Text("SUB")
+                            if watched {
+                                Text("Visto")
+                                    .font(.caption.weight(.bold))
+                                    .foregroundStyle(.green)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 5)
+                                    .background(.green.opacity(0.16), in: Capsule())
+                            }
+
+                            Text("HD")
                                 .font(.caption.weight(.bold))
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 5)
@@ -235,12 +276,16 @@ struct JKSeriesDetailScreen: View {
         }
     }
 
-    private func chip(_ text: String) -> some View {
+    private func chip(_ text: String, highlight: Bool = false, starGold: Bool = false) -> some View {
         Text(text)
-            .font(.caption.weight(.semibold))
+            .font(.caption.weight(.bold))
+            .foregroundStyle(starGold ? .yellow : .white)
             .padding(.horizontal, 14)
             .padding(.vertical, 6)
-            .background(.white.opacity(0.14), in: Capsule())
+            .background(
+                highlight ? Color.accentColor.opacity(0.85) : Color.white.opacity(0.14),
+                in: Capsule()
+            )
     }
 
     private func load() async {
@@ -265,6 +310,26 @@ struct JKSeriesDetailScreen: View {
         isLoading = false
     }
 
+    private func loadMoreEpisodes(_ current: JKAnimeSeriesDetail) async {
+        guard !isLoadingMoreEpisodes,
+              let animeID = current.animeID else { return }
+        let pagesToFetch = Array(current.remainingEpisodePages.prefix(8))
+        guard !pagesToFetch.isEmpty else { return }
+
+        isLoadingMoreEpisodes = true
+        let batch = await JKNetworkClient.shared.fetchEpisodeBatch(
+            animeID: animeID,
+            slug: current.slug,
+            pages: pagesToFetch,
+            refererURL: current.seriesURL
+        )
+        detail?.episodes = JKNetworkClient.shared.mergeEpisodes(detail?.episodes ?? current.episodes, with: batch.episodes)
+        detail?.loadedEpisodePages.formUnion(batch.loadedPages)
+        // Mark attempted pages so missing empty pages do not loop endlessly
+        detail?.loadedEpisodePages.formUnion(pagesToFetch)
+        isLoadingMoreEpisodes = false
+    }
+
     private func updateSaveStatus(_ current: JKAnimeSeriesDetail, status: JKSaveStatus?) async {
         isUpdatingLike = true
         likeBanner = nil
@@ -277,9 +342,6 @@ struct JKSeriesDetailScreen: View {
                 if status == .favorito {
                     detail?.isLikedOnServer = true
                     favorites.setFavorite(true, detail: current)
-                } else if status == nil {
-                    detail?.isLikedOnServer = false
-                    favorites.setFavorite(false, detail: current)
                 }
                 likeBanner = status.map { "Guardado en «\($0.title)» y sincronizado con jkanime.net." }
                     ?? "Quitado de Guardado en jkanime.net."
@@ -307,29 +369,35 @@ struct JKSeriesDetailScreen: View {
         likeBanner = nil
 
         let currentLiked = current.isLikedOnServer || favorites.isFavorite(current.seriesURL)
-        let targetStatus: JKSaveStatus? = currentLiked ? nil : .favorito
+        let newLiked = !currentLiked
+        // Preserve any existing Guardado status (Mirando/Visto/Por ver/Guardado) instead of overwriting/deleting it
+        let existingSaved = savedStore.status(for: current.seriesURL)
+        let serverTargetStatus: JKSaveStatus? = newLiked
+            ? (existingSaved ?? .favorito)
+            : (existingSaved == .favorito ? nil : existingSaved)
+
+        favorites.setFavorite(newLiked, detail: current)
+        detail?.isLikedOnServer = newLiked
+
+        if existingSaved == nil && newLiked {
+            savedStore.setStatus(.favorito, detail: current)
+            detail?.savedStatusOnServer = .favorito
+        } else if !newLiked && existingSaved == .favorito {
+            savedStore.setStatus(nil, detail: current)
+            detail?.savedStatusOnServer = nil
+        }
 
         if session.isSignedIn, let animeID = current.animeID {
             do {
-                try await JKNetworkClient.shared.saveAnimeStatus(status: targetStatus, detail: current, animeID: animeID)
-                detail?.isLikedOnServer = !currentLiked
-                detail?.savedStatusOnServer = targetStatus
-                favorites.setFavorite(!currentLiked, detail: current)
-                savedStore.setStatus(targetStatus, detail: current)
-                likeBanner = !currentLiked
+                try await JKNetworkClient.shared.saveAnimeStatus(status: serverTargetStatus, detail: current, animeID: animeID)
+                likeBanner = newLiked
                     ? "Guardado en Me gusta y sincronizado con jkanime.net."
-                    : "Quitado de Me gusta en jkanime.net."
+                    : "Quitado de Me gusta."
             } catch {
-                detail?.isLikedOnServer = !currentLiked
-                favorites.setFavorite(!currentLiked, detail: current)
-                savedStore.setStatus(targetStatus, detail: current)
-                likeBanner = "Guardado localmente (\(error.localizedDescription))."
+                likeBanner = "Me gusta actualizado localmente (\(error.localizedDescription))."
             }
         } else {
-            detail?.isLikedOnServer = !currentLiked
-            favorites.setFavorite(!currentLiked, detail: current)
-            savedStore.setStatus(targetStatus, detail: current)
-            likeBanner = !currentLiked
+            likeBanner = newLiked
                 ? "Guardado en Me gusta (inicia sesión en Cuenta para sincronizar)."
                 : "Quitado de Me gusta."
         }
@@ -340,6 +408,7 @@ struct JKSeriesDetailScreen: View {
 
 struct JKSourcePickerSheet: View {
     let episodeURL: URL
+    let initialError: String?
     let onOpenSeries: (URL) -> Void
     let onPlayEpisode: (URL) -> Void
     let onPlayVideo: (JKPlayableVideo) -> Void
@@ -350,6 +419,21 @@ struct JKSourcePickerSheet: View {
     @State private var isLoading = true
     @State private var resolvingID: String?
     @State private var errorMessage: String?
+
+    init(
+        episodeURL: URL,
+        initialError: String? = nil,
+        onOpenSeries: @escaping (URL) -> Void,
+        onPlayEpisode: @escaping (URL) -> Void,
+        onPlayVideo: @escaping (JKPlayableVideo) -> Void
+    ) {
+        self.episodeURL = episodeURL
+        self.initialError = initialError
+        self.onOpenSeries = onOpenSeries
+        self.onPlayEpisode = onPlayEpisode
+        self.onPlayVideo = onPlayVideo
+        _errorMessage = State(initialValue: initialError)
+    }
 
     var body: some View {
         ScrollView {
@@ -363,12 +447,25 @@ struct JKSourcePickerSheet: View {
                     .frame(maxWidth: .infinity)
                     .padding(.top, 140)
                 } else if let info {
-                    Text(info.episodeTitle)
-                        .font(.title2.weight(.bold))
+                    HStack(spacing: 22) {
+                        AsyncImage(url: info.thumbnailURL) { phase in
+                            if case .success(let img) = phase {
+                                img.resizable().scaledToFill()
+                            } else {
+                                Color.white.opacity(0.08)
+                            }
+                        }
+                        .frame(width: 176, height: 100)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
 
-                    Text(info.seriesTitle)
-                        .font(.headline)
-                        .foregroundStyle(.secondary)
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(info.episodeTitle)
+                                .font(.title2.weight(.bold))
+                            Text(info.seriesTitle)
+                                .font(.headline)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
 
                     HStack(spacing: 18) {
                         let nativeSources = info.sources.filter { $0.kind.supportsNativeTVPlayback }
@@ -376,7 +473,11 @@ struct JKSourcePickerSheet: View {
                             Button {
                                 Task { await playAuto(info) }
                             } label: {
-                                Label("Reproducir HD (Sin anuncios)", systemImage: "play.fill")
+                                if resolvingID == "auto" {
+                                    ProgressView()
+                                } else {
+                                    Label("Reproducir HD (Sin anuncios)", systemImage: "play.fill")
+                                }
                             }
                             .buttonStyle(.borderedProminent)
                             .disabled(resolvingID != nil)
@@ -384,32 +485,32 @@ struct JKSourcePickerSheet: View {
 
                         if let prev = info.prevEpisodeURL {
                             Button {
-                                dismiss()
-                                onPlayEpisode(prev)
+                                dismissAndRun { onPlayEpisode(prev) }
                             } label: {
                                 Label("Anterior", systemImage: "backward.fill")
                             }
                             .buttonStyle(.bordered)
+                            .disabled(resolvingID != nil)
                         }
 
                         if let next = info.nextEpisodeURL {
                             Button {
-                                dismiss()
-                                onPlayEpisode(next)
+                                dismissAndRun { onPlayEpisode(next) }
                             } label: {
                                 Label("Siguiente", systemImage: "forward.fill")
                             }
                             .buttonStyle(.bordered)
+                            .disabled(resolvingID != nil)
                         }
 
                         if let seriesURL = info.seriesURL {
                             Button {
-                                dismiss()
-                                onOpenSeries(seriesURL)
+                                dismissAndRun { onOpenSeries(seriesURL) }
                             } label: {
                                 Label("Ver serie", systemImage: "list.bullet")
                             }
                             .buttonStyle(.bordered)
+                            .disabled(resolvingID != nil)
                         }
                     }
 
@@ -417,6 +518,9 @@ struct JKSourcePickerSheet: View {
                         Text(errorMessage)
                             .font(.callout)
                             .foregroundStyle(.red)
+                            .padding(16)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(.red.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     }
 
                     Text("Servidores compatibles con Apple TV")
@@ -430,6 +534,14 @@ struct JKSourcePickerSheet: View {
                             } label: {
                                 HStack {
                                     Label(source.displayName, systemImage: "play.tv")
+                                    if source.kind == .desu || source.kind == .magi || source.kind == .savefiles {
+                                        Text("Recomendado")
+                                            .font(.caption2.weight(.bold))
+                                            .foregroundStyle(.green)
+                                            .padding(.horizontal, 10)
+                                            .padding(.vertical, 4)
+                                            .background(.green.opacity(0.18), in: Capsule())
+                                    }
                                     Spacer()
                                     if resolvingID == source.id {
                                         ProgressView()
@@ -450,7 +562,7 @@ struct JKSourcePickerSheet: View {
                         }
 
                         if info.sources.filter({ $0.kind.supportsNativeTVPlayback }).isEmpty {
-                            Text("No hay servidores compatibles (Desu, Magi, VOE o MediaFire) para este episodio.")
+                            Text("No hay servidores compatibles (Desu, Magi, SaveFiles, MediaFire o VOE) para este episodio.")
                                 .foregroundStyle(.secondary)
                         }
                     }
@@ -473,9 +585,16 @@ struct JKSourcePickerSheet: View {
         }
     }
 
+    private func dismissAndRun(_ action: @escaping @MainActor () -> Void) {
+        dismiss()
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(320))
+            action()
+        }
+    }
+
     private func load() async {
         isLoading = true
-        errorMessage = nil
         do {
             info = try await JKNetworkClient.shared.resolveEpisodeSources(episodeURL: episodeURL)
         } catch {

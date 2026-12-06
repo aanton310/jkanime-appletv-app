@@ -10,7 +10,7 @@ struct JKSavedScreen: View {
     @State private var isRefreshing = false
 
     private let gridColumns = [
-        GridItem(.adaptive(minimum: 210, maximum: 250), spacing: 36)
+        GridItem(.adaptive(minimum: 220, maximum: 256), spacing: 36)
     ]
 
     private var filteredItems: [JKSavedAnimeItem] {
@@ -22,10 +22,11 @@ struct JKSavedScreen: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
                 HStack(spacing: 16) {
-                    Text("Guardado (\(filteredItems.count))")
-                        .font(.title2.weight(.bold))
-
-                    Spacer()
+                    JKSectionHeader(
+                        title: "Guardado",
+                        subtitle: "\(filteredItems.count)",
+                        systemImage: "bookmark.fill"
+                    )
 
                     if session.isSignedIn {
                         Button {
@@ -39,13 +40,15 @@ struct JKSavedScreen: View {
                         }
                         .buttonStyle(.bordered)
                         .disabled(isRefreshing)
+                        .padding(.trailing, 40)
                     } else {
                         Label("Guardado local (inicia sesión en Cuenta para sincronizar)", systemImage: "person.crop.circle.badge.exclamationmark")
                             .font(.callout)
                             .foregroundStyle(.secondary)
+                            .padding(.trailing, 40)
                     }
                 }
-                .padding(.horizontal, 40)
+                .focusSection()
 
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 14) {
@@ -69,11 +72,12 @@ struct JKSavedScreen: View {
                     .padding(.vertical, 8)
                 }
                 .scrollClipDisabled()
+                .focusSection()
 
                 if filteredItems.isEmpty {
-                    VStack(spacing: 16) {
+                    VStack(spacing: 18) {
                         Image(systemName: "bookmark.slash")
-                            .font(.system(size: 60))
+                            .font(.system(size: 62))
                             .foregroundStyle(.secondary)
                         Text(selectedFilter == nil ? "Aún no tienes animes en Guardado" : "No hay animes en «\(selectedFilter!.title)»")
                             .font(.title3.weight(.semibold))
@@ -81,8 +85,11 @@ struct JKSavedScreen: View {
                             .font(.callout)
                             .foregroundStyle(.secondary)
                     }
+                    .padding(50)
                     .frame(maxWidth: .infinity)
-                    .padding(.top, 90)
+                    .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                    .padding(.horizontal, 40)
+                    .padding(.top, 50)
                 } else {
                     LazyVGrid(columns: gridColumns, spacing: 44) {
                         ForEach(filteredItems) { item in
@@ -102,7 +109,7 @@ struct JKSavedScreen: View {
                     .padding(.horizontal, 40)
                 }
             }
-            .padding(.top, 56)
+            .padding(.top, 46)
             .padding(.bottom, 80)
         }
         .scrollClipDisabled()
@@ -129,34 +136,37 @@ struct JKFavoritesScreen: View {
     @ObservedObject private var session = JKSessionStore.shared
 
     private let gridColumns = [
-        GridItem(.adaptive(minimum: 210, maximum: 250), spacing: 36)
+        GridItem(.adaptive(minimum: 220, maximum: 256), spacing: 36)
     ]
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 28) {
                 HStack(spacing: 16) {
-                    Text("Me gusta (\(favorites.items.count))")
-                        .font(.title2.weight(.bold))
-
-                    Spacer()
+                    JKSectionHeader(
+                        title: "Me gusta",
+                        subtitle: "\(favorites.items.count)",
+                        systemImage: "heart.fill"
+                    )
 
                     if let profile = session.profile {
                         Label("Cuenta: \(profile.username)", systemImage: "checkmark.seal.fill")
                             .font(.callout.weight(.medium))
                             .foregroundStyle(.green)
+                            .padding(.trailing, 40)
                     } else {
                         Label("Guardado local (inicia sesión en Cuenta para sincronizar)", systemImage: "person.crop.circle.badge.exclamationmark")
                             .font(.callout)
                             .foregroundStyle(.secondary)
+                            .padding(.trailing, 40)
                     }
                 }
-                .padding(.horizontal, 40)
+                .focusSection()
 
                 if favorites.items.isEmpty {
-                    VStack(spacing: 16) {
+                    VStack(spacing: 18) {
                         Image(systemName: "heart.slash")
-                            .font(.system(size: 60))
+                            .font(.system(size: 62))
                             .foregroundStyle(.secondary)
                         Text("No tienes animes en Me gusta")
                             .font(.title3.weight(.semibold))
@@ -164,8 +174,11 @@ struct JKFavoritesScreen: View {
                             .font(.callout)
                             .foregroundStyle(.secondary)
                     }
+                    .padding(50)
                     .frame(maxWidth: .infinity)
-                    .padding(.top, 110)
+                    .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                    .padding(.horizontal, 40)
+                    .padding(.top, 60)
                 } else {
                     LazyVGrid(columns: gridColumns, spacing: 44) {
                         ForEach(favorites.items) { item in
@@ -185,7 +198,7 @@ struct JKFavoritesScreen: View {
                     .padding(.horizontal, 40)
                 }
             }
-            .padding(.top, 56)
+            .padding(.top, 46)
             .padding(.bottom, 80)
         }
         .scrollClipDisabled()
@@ -210,10 +223,11 @@ struct JKHistoryScreen: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 28) {
                 HStack {
-                    Text("Historial (\(history.entries.count))")
-                        .font(.title2.weight(.bold))
-
-                    Spacer()
+                    JKSectionHeader(
+                        title: "Historial",
+                        subtitle: "\(history.entries.count)",
+                        systemImage: "clock.arrow.circlepath"
+                    )
 
                     if !history.entries.isEmpty {
                         Button(role: .destructive) {
@@ -222,14 +236,15 @@ struct JKHistoryScreen: View {
                             Label("Limpiar todo", systemImage: "trash")
                         }
                         .buttonStyle(.bordered)
+                        .padding(.trailing, 40)
                     }
                 }
-                .padding(.horizontal, 40)
+                .focusSection()
 
                 if history.entries.isEmpty {
-                    VStack(spacing: 16) {
+                    VStack(spacing: 18) {
                         Image(systemName: "clock.arrow.circlepath")
-                            .font(.system(size: 60))
+                            .font(.system(size: 62))
                             .foregroundStyle(.secondary)
                         Text("Tu historial está vacío")
                             .font(.title3.weight(.semibold))
@@ -237,8 +252,11 @@ struct JKHistoryScreen: View {
                             .font(.callout)
                             .foregroundStyle(.secondary)
                     }
+                    .padding(50)
                     .frame(maxWidth: .infinity)
-                    .padding(.top, 110)
+                    .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                    .padding(.horizontal, 40)
+                    .padding(.top, 60)
                 } else {
                     LazyVStack(spacing: 18) {
                         ForEach(history.entries) { entry in
@@ -248,7 +266,7 @@ struct JKHistoryScreen: View {
                     .padding(.horizontal, 40)
                 }
             }
-            .padding(.top, 56)
+            .padding(.top, 46)
             .padding(.bottom, 80)
         }
         .scrollClipDisabled()
@@ -267,7 +285,7 @@ struct JKHistoryScreen: View {
             Button {
                 onPlayEpisode(entry.episodeURL)
             } label: {
-                HStack(spacing: 20) {
+                HStack(spacing: 22) {
                     AsyncImage(url: entry.thumbnailURL) { phase in
                         switch phase {
                         case .success(let img):
@@ -283,7 +301,7 @@ struct JKHistoryScreen: View {
                     .frame(width: 176, height: 100)
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
 
-                    VStack(alignment: .leading, spacing: 5) {
+                    VStack(alignment: .leading, spacing: 6) {
                         Text(entry.seriesTitle)
                             .font(.callout.weight(.semibold))
                             .foregroundStyle(Color.accentColor)
@@ -299,7 +317,7 @@ struct JKHistoryScreen: View {
                     Spacer()
 
                     Image(systemName: "play.circle.fill")
-                        .font(.title2)
+                        .font(.title)
                 }
                 .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -425,6 +443,7 @@ struct JKAccountScreen: View {
         .padding(40)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .focusSection()
     }
 
     private var authPanel: some View {
@@ -446,6 +465,7 @@ struct JKAccountScreen: View {
                 .buttonStyle(.borderedProminent)
                 .tint(isRegisterMode ? Color.accentColor : Color.white.opacity(0.16))
             }
+            .focusSection()
 
             Text(isRegisterMode ? "Registrar cuenta en jkanime.net" : "Iniciar sesión en jkanime.net")
                 .font(.title2.weight(.bold))

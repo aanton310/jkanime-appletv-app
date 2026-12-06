@@ -22,7 +22,8 @@ final class JKHistoryStore: ObservableObject {
     }
 
     func isWatched(_ url: URL) -> Bool {
-        watchedIDs.contains(Self.normalize(url))
+        let key = Self.normalize(url)
+        return watchedIDs.contains(key) || watchedIDs.contains(url.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/")))
     }
 
     func recordPlayback(_ video: JKPlayableVideo) {
@@ -30,7 +31,7 @@ final class JKHistoryStore: ObservableObject {
         watchedIDs.insert(key)
         UserDefaults.standard.set(Array(watchedIDs), forKey: watchedStorageKey)
 
-        let existing = entries.first { $0.id == key }
+        let existing = entries.first { Self.normalize($0.episodeURL) == key || $0.id == key }
         let entry = JKHistoryEntry(
             id: key,
             episodeTitle: video.episodeTitle,
@@ -42,7 +43,7 @@ final class JKHistoryStore: ObservableObject {
             thumbnailURL: video.thumbnailURL ?? existing?.thumbnailURL,
             watchedAt: Date()
         )
-        entries.removeAll { $0.id == key }
+        entries.removeAll { Self.normalize($0.episodeURL) == key || $0.id == key }
         entries.insert(entry, at: 0)
         if entries.count > 150 {
             entries = Array(entries.prefix(150))
@@ -101,7 +102,11 @@ final class JKHistoryStore: ObservableObject {
     }
 
     nonisolated static func normalize(_ url: URL) -> String {
-        url.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let cleanPath = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()
+        if !cleanPath.isEmpty {
+            return cleanPath
+        }
+        return url.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()
     }
 }
 
@@ -122,13 +127,13 @@ final class JKFavoritesStore: ObservableObject {
 
     func isFavorite(_ seriesURL: URL) -> Bool {
         let key = JKHistoryStore.normalize(seriesURL)
-        return items.contains { $0.id == key }
+        return items.contains { JKHistoryStore.normalize($0.seriesURL) == key || $0.id == key }
     }
 
     func setFavorite(_ liked: Bool, detail: JKAnimeSeriesDetail) {
         let key = JKHistoryStore.normalize(detail.seriesURL)
         if liked {
-            let existing = items.first { $0.id == key }
+            let existing = items.first { JKHistoryStore.normalize($0.seriesURL) == key || $0.id == key }
             let item = JKFavoriteAnime(
                 id: key,
                 title: detail.title,
@@ -137,10 +142,10 @@ final class JKFavoritesStore: ObservableObject {
                 typeLabel: detail.type.isEmpty ? "Serie" : detail.type,
                 savedAt: existing?.savedAt ?? Date()
             )
-            items.removeAll { $0.id == key }
+            items.removeAll { JKHistoryStore.normalize($0.seriesURL) == key || $0.id == key }
             items.insert(item, at: 0)
         } else {
-            items.removeAll { $0.id == key }
+            items.removeAll { JKHistoryStore.normalize($0.seriesURL) == key || $0.id == key }
         }
         persist()
     }
@@ -197,7 +202,7 @@ final class JKSavedStore: ObservableObject {
 
     func status(for seriesURL: URL) -> JKSaveStatus? {
         let key = JKHistoryStore.normalize(seriesURL)
-        return items.first(where: { $0.id == key })?.status
+        return items.first(where: { JKHistoryStore.normalize($0.seriesURL) == key || $0.id == key })?.status
     }
 
     func setStatus(_ status: JKSaveStatus?, detail: JKAnimeSeriesDetail) {
@@ -213,10 +218,10 @@ final class JKSavedStore: ObservableObject {
                 status: status,
                 savedAt: Date()
             )
-            items.removeAll { $0.id == key }
+            items.removeAll { JKHistoryStore.normalize($0.seriesURL) == key || $0.id == key }
             items.insert(entry, at: 0)
         } else {
-            items.removeAll { $0.id == key }
+            items.removeAll { JKHistoryStore.normalize($0.seriesURL) == key || $0.id == key }
         }
         persist()
     }

@@ -3,6 +3,8 @@ import Foundation
 enum JKClientError: LocalizedError {
     case invalidURL
     case httpError(String)
+    case humanVerificationRequired(String)
+    case streamUnavailable(String)
     case noStreamFound
     case authError(String)
 
@@ -12,8 +14,12 @@ enum JKClientError: LocalizedError {
             return "URL no válida."
         case .httpError(let msg):
             return msg
+        case .humanVerificationRequired(let msg):
+            return msg
+        case .streamUnavailable(let msg):
+            return msg
         case .noStreamFound:
-            return "No se encontró un servidor compatible (Desu, Magi, VOE o MediaFire) para este episodio."
+            return "No se encontró un servidor compatible (Desu, Magi, SaveFiles, MediaFire o VOE) para este episodio."
         case .authError(let msg):
             return msg
         }
@@ -539,15 +545,21 @@ final class JKNetworkClient {
         return days
     }
 
-    func search(query: String) async throws -> [JKAnimeSummary] {
+    func search(query: String, page: Int = 1) async throws -> (items: [JKAnimeSummary], hasNextPage: Bool) {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return [] }
-        let encoded = trimmed.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? trimmed
-        guard let url = URL(string: "https://jkanime.net/buscar/\(encoded)") else {
+        guard !trimmed.isEmpty else { return ([], false) }
+        var allowed = CharacterSet.alphanumerics
+        allowed.insert(charactersIn: "-._~ ")
+        let encoded = (trimmed.addingPercentEncoding(withAllowedCharacters: allowed) ?? trimmed)
+            .replacingOccurrences(of: " ", with: "%20")
+        let suffix = page > 1 ? "/\(page)/" : "/"
+        guard let url = URL(string: "https://jkanime.net/buscar/\(encoded)\(suffix)") else {
             throw JKClientError.invalidURL
         }
         let html = try await fetchHTML(url: url)
-        return parseAnimeItemCards(in: html)
+        let items = parseAnimeItemCards(in: html)
+        let hasNext = html.contains("/buscar/\(encoded)/\(page + 1)") || html.contains("nav__next")
+        return (items, hasNext)
     }
 
     // MARK: - Series Detail & Episodes
@@ -562,15 +574,18 @@ final class JKNetworkClient {
         let posterURL = firstMatch(#"src="([^"]+)""#, in: picBlock).flatMap { resolveCDNURL($0) }
             ?? (slug.isEmpty ? nil : URL(string: "\(cdnBase)/assets/images/animes/image/\(slug).jpg"))
 
-        let infoSection = firstMatch(#"(?s)class="anime_info[^"]*">(.*?)</section>"#, in: html) ?? html
+        let infoSection = firstMatch(#"(?s)class="anime_info[^"]*">(.*?)</section>"#, in: html)
+            ?? firstMatch(#"(?s)class="anime__details__text[^"]*">(.*?)</div>\s*</div>"#, in: html)
+            ?? ""
         let title = cleanText(
-            firstMatch(#"(?s)class="anime_info[^"]*">.*?<h3[^>]*>(.*?)</h3>"#, in: html)
-                ?? firstMatch(#"(?s)class="anime_info[^"]*">.*?<h1[^>]*>(.*?)</h1>"#, in: html)
+            firstMatch(#"(?s)<h3[^>]*>(.*?)</h3>"#, in: infoSection)
+                ?? firstMatch(#"(?s)<h1[^>]*>(.*?)</h1>"#, in: infoSection)
+                ?? firstMatch(#"(?is)<title>(.*?)(?:\s*[—-]\s*JkAnime)?</title>"#, in: html)
                 ?? slug.replacingOccurrences(of: "-", with: " ").capitalized
         )
 
         let synopsis = cleanText(
-            firstMatch(#"(?s)class="anime_info[^"]*">.*?<p[^>]*class="[^"]*scroll[^"]*"[^>]*>(.*?)</p>"#, in: html)
+            firstMatch(#"(?s)<p[^>]*class="[^"]*scroll[^"]*"[^>]*>(.*?)</p>"#, in: infoSection)
                 ?? firstMatch(#"(?s)<p[^>]*rel="sinopsis"[^>]*>(.*?)</p>"#, in: html)
                 ?? firstMatch(#"(?s)<p[^>]*>(.*?)</p>"#, in: infoSection)
                 ?? "Sin descripción disponible."
@@ -588,7 +603,7 @@ final class JKNetworkClient {
         let genresBlock = firstMatch(#"(?s)<span>Generos:</span>(.*?)</li>"#, in: html) ?? ""
         let genres = allMatches(#"<a[^>]*>([^<]+)</a>"#, in: genresBlock).map { cleanText($0[1]) }
 
-        let episodes = await fetchEpisodesForSeries(animeID: animeID, slug: slug, refererURL: finalURL, csrfToken: csrfToken)
+        let epBatch = await fetchInitialEpisodesForSeries(animeID: animeID, slug: slug, refererURL: finalURL, csrfToken: csrfToken)
 
         return JKAnimeSeriesDetail(
             id: finalURL.absoluteString,
@@ -600,47 +615,91 @@ final class JKNetworkClient {
             synopsis: synopsis,
             type: type,
             status: status,
-            episodeCount: episodeCount.isEmpty || episodeCount == "0" ? "\(episodes.count)" : episodeCount,
+            episodeCount: episodeCount.isEmpty || episodeCount == "0" ? "\(epBatch.episodes.count)" : episodeCount,
             duration: duration,
             releaseDate: releaseDate,
             studio: studio,
             quality: quality,
             score: score,
             genres: genres,
-            episodes: episodes,
+            episodes: epBatch.episodes,
+            totalEpisodePages: epBatch.totalPages,
+            loadedEpisodePages: epBatch.loadedPages,
             isLikedOnServer: false,
             savedStatusOnServer: nil
         )
     }
 
-    private func fetchEpisodesForSeries(
+    private func fetchInitialEpisodesForSeries(
         animeID: String?,
         slug: String,
         refererURL: URL,
         csrfToken: String?
-    ) async -> [JKEpisodeEntry] {
-        guard let animeID, !slug.isEmpty else { return [] }
+    ) async -> (episodes: [JKEpisodeEntry], totalPages: Int, loadedPages: Set<Int>) {
+        guard let animeID, !slug.isEmpty else { return ([], 1, []) }
         guard let first = await fetchEpisodeAjaxPage(animeID: animeID, page: 1, slug: slug, refererURL: refererURL, csrfToken: csrfToken) else {
-            return []
+            return ([], 1, [])
         }
 
         var collected = first.items
+        var loadedPages: Set<Int> = [1]
         if first.lastPage > 1 {
-            let pages: [Int] = first.lastPage <= 12 ? Array(2...first.lastPage) : Array((first.lastPage - 9)...first.lastPage)
-            await withTaskGroup(of: [JKEpisodeEntry].self) { group in
+            let pages: [Int] = first.lastPage <= 12
+                ? Array(2...first.lastPage)
+                : Array((first.lastPage - 9)...first.lastPage)
+            await withTaskGroup(of: (Int, [JKEpisodeEntry]).self) { group in
                 for p in pages {
                     group.addTask {
-                        await self.fetchEpisodeAjaxPage(animeID: animeID, page: p, slug: slug, refererURL: refererURL, csrfToken: csrfToken)?.items ?? []
+                        let items = await self.fetchEpisodeAjaxPage(animeID: animeID, page: p, slug: slug, refererURL: refererURL, csrfToken: csrfToken)?.items ?? []
+                        return (p, items)
                     }
                 }
-                for await batch in group {
-                    collected.append(contentsOf: batch)
+                for await (p, batch) in group {
+                    if !batch.isEmpty {
+                        loadedPages.insert(p)
+                        collected.append(contentsOf: batch)
+                    }
                 }
             }
         }
 
+        return (deduplicatedAndSortedEpisodes(collected), first.lastPage, loadedPages)
+    }
+
+    func fetchEpisodeBatch(
+        animeID: String,
+        slug: String,
+        pages: [Int],
+        refererURL: URL
+    ) async -> (episodes: [JKEpisodeEntry], loadedPages: Set<Int>) {
+        let csrfToken = await fetchCSRF(for: refererURL)
+        var collected: [JKEpisodeEntry] = []
+        var loaded: Set<Int> = []
+
+        await withTaskGroup(of: (Int, [JKEpisodeEntry]).self) { group in
+            for p in pages {
+                group.addTask {
+                    let items = await self.fetchEpisodeAjaxPage(animeID: animeID, page: p, slug: slug, refererURL: refererURL, csrfToken: csrfToken)?.items ?? []
+                    return (p, items)
+                }
+            }
+            for await (p, batch) in group {
+                if !batch.isEmpty {
+                    loaded.insert(p)
+                    collected.append(contentsOf: batch)
+                }
+            }
+        }
+        return (collected, loaded)
+    }
+
+    func mergeEpisodes(_ existing: [JKEpisodeEntry], with incoming: [JKEpisodeEntry]) -> [JKEpisodeEntry] {
+        deduplicatedAndSortedEpisodes(existing + incoming)
+    }
+
+    private func deduplicatedAndSortedEpisodes(_ list: [JKEpisodeEntry]) -> [JKEpisodeEntry] {
         var seen: Set<String> = []
-        return collected
+        return list
             .filter { seen.insert($0.id).inserted }
             .sorted { (Double($0.number) ?? 0) > (Double($1.number) ?? 0) }
     }
@@ -782,18 +841,39 @@ final class JKNetworkClient {
 
     func resolveBestPlayableVideo(info: JKEpisodePlaybackInfo) async throws -> JKPlayableVideo {
         let supported = info.sources.filter { $0.kind.supportsNativeTVPlayback }
-        for source in supported {
-            if let video = try? await extractPlayableVideo(source: source, info: info) {
-                return video
+        let ordered = supported.sorted { sourcePriority($0.kind) < sourcePriority($1.kind) }
+        var errors: [String] = []
+        for source in ordered {
+            do {
+                return try await extractPlayableVideo(source: source, info: info)
+            } catch {
+                errors.append("\(source.kind.rawValue): \(error.localizedDescription)")
             }
         }
-        throw JKClientError.noStreamFound
+        if errors.isEmpty {
+            throw JKClientError.noStreamFound
+        }
+        throw JKClientError.streamUnavailable(errors.joined(separator: " · "))
+    }
+
+    private func sourcePriority(_ kind: JKServerKind) -> Int {
+        switch kind {
+        case .desu: return 0
+        case .magi: return 1
+        case .jkplayer: return 2
+        case .savefiles: return 3
+        case .mediafire: return 4
+        case .voe: return 5
+        case .unsupported: return 99
+        }
     }
 
     func extractPlayableVideo(source: JKStreamSource, info: JKEpisodePlaybackInfo) async throws -> JKPlayableVideo {
         switch source.kind {
         case .desu, .magi, .jkplayer:
             return try await extractJKPlayerStream(source: source, info: info)
+        case .savefiles:
+            return try await extractSaveFilesStream(url: source.sourceURL, info: info)
         case .voe:
             return try await extractVOEStream(url: source.sourceURL, info: info)
         case .mediafire:
@@ -801,6 +881,76 @@ final class JKNetworkClient {
         case .unsupported:
             throw JKClientError.noStreamFound
         }
+    }
+
+    private func extractSaveFilesStream(url: URL, info: JKEpisodePlaybackInfo) async throws -> JKPlayableVideo {
+        let config = URLSessionConfiguration.ephemeral
+        config.httpCookieAcceptPolicy = .always
+        config.httpShouldSetCookies = true
+        config.httpAdditionalHeaders = ["User-Agent": userAgent]
+        let ephemeral = URLSession(configuration: config)
+        defer { ephemeral.invalidateAndCancel() }
+
+        var getReq = URLRequest(url: url)
+        getReq.setValue("https://jkanime.net/", forHTTPHeaderField: "Referer")
+        let (getData, getResp) = try await ephemeral.data(for: getReq)
+        let resolvedURL = getResp.url ?? url
+        let html = String(data: getData, encoding: .utf8) ?? String(decoding: getData, as: UTF8.self)
+
+        let origin = "\(resolvedURL.scheme ?? "https")://\(resolvedURL.host ?? "savefiles.com")"
+        let actionPath = firstMatch(#"<form[^>]*action="([^"]+)""#, in: html) ?? "/dl"
+        guard let postURL = URL(string: actionPath, relativeTo: resolvedURL)?.absoluteURL else {
+            throw JKClientError.streamUnavailable("SaveFiles devolvió una ruta de formulario inválida.")
+        }
+
+        let fileCode = firstMatch(#"<input[^>]*name="file_code"[^>]*value="([^"]+)""#, in: html)
+            ?? firstMatch(#"value="([^"]+)"[^>]*name="file_code""#, in: html)
+            ?? resolvedURL.deletingPathExtension().lastPathComponent
+                .replacingOccurrences(of: "embed-", with: "")
+        guard !fileCode.isEmpty else {
+            throw JKClientError.streamUnavailable("No se encontró el código de archivo en SaveFiles.")
+        }
+
+        var postReq = URLRequest(url: postURL)
+        postReq.httpMethod = "POST"
+        postReq.setValue(resolvedURL.absoluteString, forHTTPHeaderField: "Referer")
+        postReq.setValue(origin, forHTTPHeaderField: "Origin")
+        postReq.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        postReq.httpBody = formEncodedBody([
+            ("op", "embed"),
+            ("file_code", fileCode),
+            ("auto", "1"),
+            ("referer", "https://jkanime.net/")
+        ])
+
+        let (postData, _) = try await ephemeral.data(for: postReq)
+        let postHTML = String(data: postData, encoding: .utf8) ?? String(decoding: postData, as: UTF8.self)
+
+        guard let direct = firstMatch(#"file\s*:\s*['"](https?://[^'"]+\.(?:m3u8|mp4)[^'"]*)['"]"#, in: postHTML)
+            ?? firstMatch(#"(https?://[^\s"'<>\\]+master\.m3u8[^\s"'<>\\]*)"#, in: postHTML)
+            ?? firstMatch(#"(https?://[^\s"'<>\\]+\.(?:m3u8|mp4)[^\s"'<>\\]*)"#, in: postHTML),
+              let streamURL = URL(string: decodeEntities(direct)) else {
+            throw JKClientError.streamUnavailable("SaveFiles no devolvió un flujo MP4 o HLS reproducible.")
+        }
+
+        return JKPlayableVideo(
+            episodeTitle: info.episodeTitle,
+            seriesTitle: info.seriesTitle,
+            episodeNumber: info.episodeNumber,
+            slug: info.slug,
+            episodeURL: info.episodeURL,
+            seriesURL: info.seriesURL,
+            thumbnailURL: info.thumbnailURL,
+            streamURL: streamURL,
+            headers: [
+                "Referer": resolvedURL.absoluteString,
+                "Origin": origin,
+                "User-Agent": userAgent
+            ],
+            serverLabel: "SaveFiles",
+            prevEpisodeURL: info.prevEpisodeURL,
+            nextEpisodeURL: info.nextEpisodeURL
+        )
     }
 
     private func extractJKPlayerStream(source: JKStreamSource, info: JKEpisodePlaybackInfo) async throws -> JKPlayableVideo {
@@ -845,11 +995,15 @@ final class JKNetworkClient {
             }
         }
 
+        if html.contains("altcha-widget") || html.contains("Confirm you&#039;re human") || html.contains("Confirm you're human") {
+            throw JKClientError.humanVerificationRequired("VOE requiere verificación humana en navegador y no admite reproducción directa en Apple TV.")
+        }
+
         guard let encodedPayload = firstMatch(#"<script type="application/json">\s*\[\s*"([^"]+)"\s*\]\s*</script>"#, in: html),
               let decoded = decodeVOEPayload(encodedPayload),
               let streamStr = (decoded["source"] as? String) ?? (decoded["direct_access_url"] as? String),
               let streamURL = URL(string: streamStr) else {
-            throw JKClientError.noStreamFound
+            throw JKClientError.streamUnavailable("No se encontró flujo MP4/HLS en VOE.")
         }
 
         let origin = "\(currentURL.scheme ?? "https")://\(currentURL.host ?? "voe.sx")"
@@ -917,7 +1071,11 @@ final class JKNetworkClient {
             ?? firstMatch(#"aria-label="Download file"[^>]*href="([^"]+)""#, in: html)
 
         guard let href = directHref, let streamURL = URL(string: decodeEntities(href)) else {
-            throw JKClientError.noStreamFound
+            throw JKClientError.streamUnavailable("MediaFire no devolvió enlace de descarga directo.")
+        }
+        let ext = streamURL.pathExtension.lowercased()
+        if ["zip", "rar", "7z", "tar", "gz"].contains(ext) {
+            throw JKClientError.streamUnavailable("MediaFire devolvió un archivo comprimido (.\(ext)) incompatible con Apple TV.")
         }
 
         return JKPlayableVideo(
@@ -949,6 +1107,9 @@ final class JKNetworkClient {
         }
         if lowerHost.contains("jkanime.net") && lowerPath.contains("/jkplayer/") {
             return .jkplayer
+        }
+        if lowerName.contains("savefiles") || lowerHost.contains("savefiles") || lowerHost.contains("streamhls") {
+            return .savefiles
         }
         if lowerName.contains("voe") || lowerHost.contains("voe.") {
             return .voe
@@ -1083,7 +1244,11 @@ final class JKNetworkClient {
     // MARK: - Networking & Helpers
 
     private func fetchHomeCSRF() async -> String? {
-        guard let html = try? await fetchHTML(url: baseURL) else { return nil }
+        await fetchCSRF(for: baseURL)
+    }
+
+    private func fetchCSRF(for url: URL) async -> String? {
+        guard let html = try? await fetchHTML(url: url) else { return nil }
         return firstMatch(#"<meta[^>]*name="csrf-token"[^>]*content="([^"]+)""#, in: html)
     }
 
