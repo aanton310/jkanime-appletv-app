@@ -1,5 +1,15 @@
 import SwiftUI
 
+enum JKRootTab: Hashable {
+    case inicio
+    case directorio
+    case guardado
+    case megusta
+    case historial
+    case buscar
+    case cuenta
+}
+
 struct JKSheetEpisodeTarget: Identifiable {
     let id = UUID()
     let episodeURL: URL
@@ -23,6 +33,7 @@ struct JKAnimeAppleTVApp: App {
 struct JKRootTabContainer: View {
     @ObservedObject private var sessionStore = JKSessionStore.shared
 
+    @State private var selectedTab: JKRootTab = .inicio
     @State private var navigationPath: [JKNavigationTarget] = []
     @State private var sheetEpisodeTarget: JKSheetEpisodeTarget?
     @State private var activeVideo: JKPlayableVideo?
@@ -34,11 +45,12 @@ struct JKRootTabContainer: View {
             ZStack {
                 JKAmbientBackground()
 
-                TabView {
+                TabView(selection: $selectedTab) {
                     JKHomeScreen(
                         onOpenSeries: openSeries,
                         onPlayEpisode: playOrChooseSource
                     )
+                    .tag(JKRootTab.inicio)
                     .tabItem {
                         Label("Inicio", systemImage: "house.fill")
                     }
@@ -46,28 +58,35 @@ struct JKRootTabContainer: View {
                     JKDirectoryScreen(
                         onOpenSeries: openSeries
                     )
+                    .tag(JKRootTab.directorio)
                     .tabItem {
                         Label("Directorio", systemImage: "square.grid.2x2.fill")
                     }
 
                     JKSavedScreen(
-                        onOpenSeries: openSeries
+                        onOpenSeries: openSeries,
+                        onBrowseDirectory: { selectedTab = .directorio }
                     )
+                    .tag(JKRootTab.guardado)
                     .tabItem {
                         Label("Guardado", systemImage: "bookmark.fill")
                     }
 
                     JKFavoritesScreen(
-                        onOpenSeries: openSeries
+                        onOpenSeries: openSeries,
+                        onBrowseDirectory: { selectedTab = .directorio }
                     )
+                    .tag(JKRootTab.megusta)
                     .tabItem {
                         Label("Me gusta", systemImage: "heart.fill")
                     }
 
                     JKHistoryScreen(
                         onOpenSeries: openSeries,
-                        onPlayEpisode: playOrChooseSource
+                        onPlayEpisode: playOrChooseSource,
+                        onBrowseDirectory: { selectedTab = .directorio }
                     )
+                    .tag(JKRootTab.historial)
                     .tabItem {
                         Label("Historial", systemImage: "clock.arrow.circlepath")
                     }
@@ -75,16 +94,17 @@ struct JKRootTabContainer: View {
                     JKSearchScreen(
                         onOpenSeries: openSeries
                     )
+                    .tag(JKRootTab.buscar)
                     .tabItem {
                         Label("Buscar", systemImage: "magnifyingglass")
                     }
 
                     JKAccountScreen()
+                        .tag(JKRootTab.cuenta)
                         .tabItem {
                             Label("Cuenta", systemImage: sessionStore.isSignedIn ? "person.crop.circle.fill" : "person.crop.circle")
                         }
                 }
-                .tabViewStyle(.sidebarAdaptable)
             }
             .navigationDestination(for: JKNavigationTarget.self) { target in
                 JKSeriesDetailScreen(seriesURL: target.url, onPlayEpisode: playOrChooseSource)
@@ -126,6 +146,10 @@ struct JKRootTabContainer: View {
     }
 
     private func openSeries(_ url: URL) {
+        let incomingKey = JKHistoryStore.normalize(url)
+        if let last = navigationPath.last, JKHistoryStore.normalize(last.url) == incomingKey {
+            return
+        }
         navigationPath.append(JKNavigationTarget(url: url))
     }
 

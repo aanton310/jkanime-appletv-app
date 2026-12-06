@@ -2,6 +2,7 @@ import SwiftUI
 
 struct JKSavedScreen: View {
     let onOpenSeries: (URL) -> Void
+    let onBrowseDirectory: () -> Void
 
     @ObservedObject private var savedStore = JKSavedStore.shared
     @ObservedObject private var session = JKSessionStore.shared
@@ -10,7 +11,7 @@ struct JKSavedScreen: View {
     @State private var isRefreshing = false
 
     private let gridColumns = [
-        GridItem(.adaptive(minimum: 220, maximum: 256), spacing: 36)
+        GridItem(.adaptive(minimum: 220, maximum: 260), spacing: 40)
     ]
 
     private var filteredItems: [JKSavedAnimeItem] {
@@ -40,12 +41,12 @@ struct JKSavedScreen: View {
                         }
                         .buttonStyle(.bordered)
                         .disabled(isRefreshing)
-                        .padding(.trailing, 40)
+                        .padding(.trailing, 60)
                     } else {
                         Label("Guardado local (inicia sesión en Cuenta para sincronizar)", systemImage: "person.crop.circle.badge.exclamationmark")
                             .font(.callout)
                             .foregroundStyle(.secondary)
-                            .padding(.trailing, 40)
+                            .padding(.trailing, 60)
                     }
                 }
                 .focusSection()
@@ -68,7 +69,7 @@ struct JKSavedScreen: View {
                             .tint(selectedFilter == status ? Color.accentColor : Color.white.opacity(0.16))
                         }
                     }
-                    .padding(.horizontal, 40)
+                    .padding(.horizontal, 60)
                     .padding(.vertical, 8)
                 }
                 .scrollClipDisabled()
@@ -84,14 +85,21 @@ struct JKSavedScreen: View {
                         Text("Abre cualquier anime y selecciona el botón «Guardar» para añadirlo a tu lista.")
                             .font(.callout)
                             .foregroundStyle(.secondary)
+                        Button {
+                            onBrowseDirectory()
+                        } label: {
+                            Label("Explorar directorio", systemImage: "square.grid.2x2.fill")
+                        }
+                        .buttonStyle(.borderedProminent)
                     }
                     .padding(50)
                     .frame(maxWidth: .infinity)
                     .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-                    .padding(.horizontal, 40)
-                    .padding(.top, 50)
+                    .padding(.horizontal, 60)
+                    .padding(.top, 40)
+                    .focusSection()
                 } else {
-                    LazyVGrid(columns: gridColumns, spacing: 44) {
+                    LazyVGrid(columns: gridColumns, spacing: 46) {
                         ForEach(filteredItems) { item in
                             Button {
                                 onOpenSeries(item.seriesURL)
@@ -106,10 +114,10 @@ struct JKSavedScreen: View {
                             .buttonStyle(.card)
                         }
                     }
-                    .padding(.horizontal, 40)
+                    .padding(.horizontal, 60)
                 }
             }
-            .padding(.top, 46)
+            .padding(.top, 36)
             .padding(.bottom, 80)
         }
         .scrollClipDisabled()
@@ -131,12 +139,13 @@ struct JKSavedScreen: View {
 
 struct JKFavoritesScreen: View {
     let onOpenSeries: (URL) -> Void
+    let onBrowseDirectory: () -> Void
 
     @ObservedObject private var favorites = JKFavoritesStore.shared
     @ObservedObject private var session = JKSessionStore.shared
 
     private let gridColumns = [
-        GridItem(.adaptive(minimum: 220, maximum: 256), spacing: 36)
+        GridItem(.adaptive(minimum: 220, maximum: 260), spacing: 40)
     ]
 
     var body: some View {
@@ -153,12 +162,12 @@ struct JKFavoritesScreen: View {
                         Label("Cuenta: \(profile.username)", systemImage: "checkmark.seal.fill")
                             .font(.callout.weight(.medium))
                             .foregroundStyle(.green)
-                            .padding(.trailing, 40)
+                            .padding(.trailing, 60)
                     } else {
                         Label("Guardado local (inicia sesión en Cuenta para sincronizar)", systemImage: "person.crop.circle.badge.exclamationmark")
                             .font(.callout)
                             .foregroundStyle(.secondary)
-                            .padding(.trailing, 40)
+                            .padding(.trailing, 60)
                     }
                 }
                 .focusSection()
@@ -173,14 +182,21 @@ struct JKFavoritesScreen: View {
                         Text("Abre cualquier anime y selecciona «Dar Me gusta» para guardarlo aquí.")
                             .font(.callout)
                             .foregroundStyle(.secondary)
+                        Button {
+                            onBrowseDirectory()
+                        } label: {
+                            Label("Explorar directorio", systemImage: "square.grid.2x2.fill")
+                        }
+                        .buttonStyle(.borderedProminent)
                     }
                     .padding(50)
                     .frame(maxWidth: .infinity)
                     .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-                    .padding(.horizontal, 40)
-                    .padding(.top, 60)
+                    .padding(.horizontal, 60)
+                    .padding(.top, 50)
+                    .focusSection()
                 } else {
-                    LazyVGrid(columns: gridColumns, spacing: 44) {
+                    LazyVGrid(columns: gridColumns, spacing: 46) {
                         ForEach(favorites.items) { item in
                             Button {
                                 onOpenSeries(item.seriesURL)
@@ -195,10 +211,10 @@ struct JKFavoritesScreen: View {
                             .buttonStyle(.card)
                         }
                     }
-                    .padding(.horizontal, 40)
+                    .padding(.horizontal, 60)
                 }
             }
-            .padding(.top, 46)
+            .padding(.top, 36)
             .padding(.bottom, 80)
         }
         .scrollClipDisabled()
@@ -208,6 +224,7 @@ struct JKFavoritesScreen: View {
 struct JKHistoryScreen: View {
     let onOpenSeries: (URL) -> Void
     let onPlayEpisode: (URL) -> Void
+    let onBrowseDirectory: () -> Void
 
     @ObservedObject private var history = JKHistoryStore.shared
     @State private var confirmClear = false
@@ -236,7 +253,7 @@ struct JKHistoryScreen: View {
                             Label("Limpiar todo", systemImage: "trash")
                         }
                         .buttonStyle(.bordered)
-                        .padding(.trailing, 40)
+                        .padding(.trailing, 60)
                     }
                 }
                 .focusSection()
@@ -251,22 +268,29 @@ struct JKHistoryScreen: View {
                         Text("Cada capítulo que reproduzcas se guardará aquí automáticamente.")
                             .font(.callout)
                             .foregroundStyle(.secondary)
+                        Button {
+                            onBrowseDirectory()
+                        } label: {
+                            Label("Explorar directorio", systemImage: "square.grid.2x2.fill")
+                        }
+                        .buttonStyle(.borderedProminent)
                     }
                     .padding(50)
                     .frame(maxWidth: .infinity)
                     .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-                    .padding(.horizontal, 40)
-                    .padding(.top, 60)
+                    .padding(.horizontal, 60)
+                    .padding(.top, 50)
+                    .focusSection()
                 } else {
                     LazyVStack(spacing: 18) {
                         ForEach(history.entries) { entry in
                             historyRow(entry)
                         }
                     }
-                    .padding(.horizontal, 40)
+                    .padding(.horizontal, 60)
                 }
             }
-            .padding(.top, 46)
+            .padding(.top, 36)
             .padding(.bottom, 80)
         }
         .scrollClipDisabled()
@@ -372,8 +396,8 @@ struct JKAccountScreen: View {
                 }
             }
             .frame(maxWidth: .infinity)
-            .padding(.horizontal, 40)
-            .padding(.top, 56)
+            .padding(.horizontal, 60)
+            .padding(.top, 46)
             .padding(.bottom, 80)
         }
         .scrollClipDisabled()

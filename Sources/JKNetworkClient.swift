@@ -761,14 +761,20 @@ final class JKNetworkClient {
         let epNum = parts.count >= 2 ? parts[1] : ""
         let seriesURL = slug.isEmpty ? nil : URL(string: "https://jkanime.net/\(slug)/")
 
-        let epTitle = cleanText(
+        let rawEpTitle = cleanText(
             firstMatch(#"(?s)<h1[^>]*class="[^"]*mb-2[^"]*"[^>]*>(.*?)</h1>"#, in: html)
-                ?? firstMatch(#"(?is)<title>(.*?)(?:\s*[—-]\s*JkAnime)?</title>"#, in: html)
+                ?? firstMatch(#"(?is)<title>(.*?)</title>"#, in: html)
                 ?? "Episodio \(epNum)"
         )
+        let epTitle = rawEpTitle
+            .replacingOccurrences(of: #"\s*-\s*anime\s+.*\s+online\s+jkanime$"#, with: "", options: [.regularExpression, .caseInsensitive])
+            .replacingOccurrences(of: #"\s*[—-]\s*JkAnime$"#, with: "", options: [.regularExpression, .caseInsensitive])
+            .trimmingCharacters(in: .whitespacesAndNewlines)
 
+        let escapedSlug = NSRegularExpression.escapedPattern(for: slug)
+        let seriesAnchorPattern = "(?is)<a[^>]*href=\"(?:https?://jkanime\\.net)?/\(escapedSlug)/?\"[^>]*>([^<]+)</a>"
         let seriesTitle = cleanText(
-            firstMatch(#"(?s)<a[^>]*href="https://jkanime\.net/[^/"]+/"[^>]*>([^<]+)</a>"#, in: html)
+            firstMatch(seriesAnchorPattern, in: html)
                 ?? slug.replacingOccurrences(of: "-", with: " ").capitalized
         )
 

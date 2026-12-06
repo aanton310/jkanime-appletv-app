@@ -59,7 +59,7 @@ struct JKSectionHeader: View {
 
             Spacer()
         }
-        .padding(.horizontal, 40)
+        .padding(.horizontal, 60)
     }
 }
 

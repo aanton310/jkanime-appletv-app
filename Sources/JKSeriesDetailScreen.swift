@@ -110,7 +110,10 @@ struct JKSeriesDetailScreen: View {
                 HStack(spacing: 10) {
                     if !detail.status.isEmpty { chip(detail.status, highlight: true) }
                     if !detail.type.isEmpty { chip(detail.type) }
-                    if !detail.episodeCount.isEmpty { chip("\(detail.episodeCount) eps") }
+                    if !detail.episodeCount.isEmpty {
+                        let epLabel = !detail.remainingEpisodePages.isEmpty ? "\(detail.episodes.count)+ eps" : "\(detail.episodeCount) eps"
+                        chip(epLabel)
+                    }
                     if !detail.quality.isEmpty { chip(detail.quality) }
                     if !detail.score.isEmpty { chip("★ \(detail.score)", starGold: true) }
                     if !detail.studio.isEmpty { chip(detail.studio) }
@@ -158,7 +161,7 @@ struct JKSeriesDetailScreen: View {
                         )
                     }
                     .buttonStyle(.bordered)
-                    .tint(currentSaveStatus != nil ? Color.accentColor : .white)
+                    .tint(currentSaveStatus != nil ? Color.accentColor : nil)
                     .disabled(isUpdatingLike)
 
                     Button {
@@ -174,7 +177,7 @@ struct JKSeriesDetailScreen: View {
                         }
                     }
                     .buttonStyle(.bordered)
-                    .tint(isLiked ? .pink : .white)
+                    .tint(isLiked ? .pink : nil)
                     .disabled(isUpdatingLike)
                 }
                 .padding(.top, 8)

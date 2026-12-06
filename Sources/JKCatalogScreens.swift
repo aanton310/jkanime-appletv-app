@@ -31,12 +31,12 @@ private struct JKAnimeGridSection: View {
     let onLoadMore: () -> Void
 
     private let gridColumns = [
-        GridItem(.adaptive(minimum: 220, maximum: 256), spacing: 36)
+        GridItem(.adaptive(minimum: 220, maximum: 260), spacing: 40)
     ]
 
     var body: some View {
-        VStack(spacing: 26) {
-            LazyVGrid(columns: gridColumns, spacing: 44) {
+        VStack(spacing: 28) {
+            LazyVGrid(columns: gridColumns, spacing: 46) {
                 ForEach(items) { anime in
                     Button {
                         onOpenSeries(anime.seriesURL)
@@ -52,7 +52,7 @@ private struct JKAnimeGridSection: View {
                     .buttonStyle(.card)
                 }
             }
-            .padding(.horizontal, 40)
+            .padding(.horizontal, 60)
 
             if hasMore {
                 HStack {
@@ -86,6 +86,7 @@ struct JKDirectoryScreen: View {
     @State private var hasMore = false
     @State private var isLoading = false
     @State private var errorMessage: String?
+    @State private var activeTask: Task<Void, Never>?
 
     var body: some View {
         ScrollView {
@@ -101,13 +102,13 @@ struct JKDirectoryScreen: View {
                         ForEach(JKDirectorySection.allCases) { item in
                             Button(item.rawValue) {
                                 section = item
-                                Task { await reload() }
+                                startReload()
                             }
                             .buttonStyle(.borderedProminent)
                             .tint(section == item ? Color.accentColor : Color.white.opacity(0.16))
                         }
                     }
-                    .padding(.horizontal, 40)
+                    .padding(.horizontal, 60)
                     .padding(.vertical, 12)
                 }
                 .scrollClipDisabled()
@@ -128,7 +129,7 @@ struct JKDirectoryScreen: View {
                         Text(errorMessage)
                             .font(.headline)
                         Button("Reintentar") {
-                            Task { await reload() }
+                            startReload()
                         }
                         .buttonStyle(.borderedProminent)
                     }
@@ -156,7 +157,7 @@ struct JKDirectoryScreen: View {
                                             .buttonStyle(.card)
                                         }
                                     }
-                                    .padding(.horizontal, 40)
+                                    .padding(.horizontal, 60)
                                     .padding(.vertical, 22)
                                 }
                                 .scrollClipDisabled()
@@ -175,44 +176,61 @@ struct JKDirectoryScreen: View {
                     )
                 }
             }
-            .padding(.top, 46)
+            .padding(.top, 36)
             .padding(.bottom, 80)
         }
         .scrollClipDisabled()
         .task {
             if items.isEmpty && scheduleDays.isEmpty {
-                await reload()
+                startReload()
             }
         }
     }
 
-    private func reload() async {
+    private func startReload() {
+        activeTask?.cancel()
+        let targetSection = section
+        activeTask = Task {
+            await reload(targetSection)
+        }
+    }
+
+    private func reload(_ targetSection: JKDirectorySection) async {
         isLoading = true
         errorMessage = nil
         page = 1
         items = []
         scheduleDays = []
         do {
-            if let category = section.catalogCategory {
+            if let category = targetSection.catalogCategory {
                 let result = try await JKNetworkClient.shared.fetchCatalog(category: category, page: 1)
+                guard !Task.isCancelled, targetSection == section else { return }
                 items = result.items
                 hasMore = result.hasNextPage
             } else {
-                scheduleDays = try await JKNetworkClient.shared.fetchSchedule()
+                let days = try await JKNetworkClient.shared.fetchSchedule()
+                guard !Task.isCancelled, targetSection == section else { return }
+                scheduleDays = days
                 hasMore = false
             }
         } catch {
-            errorMessage = error.localizedDescription
+            if !Task.isCancelled {
+                errorMessage = error.localizedDescription
+            }
         }
-        isLoading = false
+        if !Task.isCancelled {
+            isLoading = false
+        }
     }
 
     private func loadMore() async {
         guard !isLoading, hasMore, let category = section.catalogCategory else { return }
+        let targetSection = section
         isLoading = true
         let nextPage = page + 1
         do {
             let result = try await JKNetworkClient.shared.fetchCatalog(category: category, page: nextPage)
+            guard targetSection == section else { return }
             let existing = Set(items.map(\.id))
             let newItems = result.items.filter { !existing.contains($0.id) }
             items.append(contentsOf: newItems)
@@ -236,6 +254,7 @@ struct JKSearchScreen: View {
     @State private var isSearching = false
     @State private var didSearch = false
     @State private var errorMessage: String?
+    @State private var activeSearchTask: Task<Void, Never>?
 
     private let quickSuggestions = ["One Piece", "Naruto", "Solo Leveling", "Dragon Ball", "Bleach", "Attack on Titan"]
 
@@ -252,18 +271,18 @@ struct JKSearchScreen: View {
                     TextField("Buscar anime en JKAnime…", text: $query)
                         .autocorrectionDisabled(true)
                         .onSubmit {
-                            Task { await performSearch() }
+                            startSearch()
                         }
 
                     Button {
-                        Task { await performSearch() }
+                        startSearch()
                     } label: {
                         Label("Buscar", systemImage: "magnifyingglass")
                     }
                     .buttonStyle(.borderedProminent)
                     .disabled(isSearching || query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
-                .padding(.horizontal, 40)
+                .padding(.horizontal, 60)
                 .focusSection()
 
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -271,12 +290,12 @@ struct JKSearchScreen: View {
                         ForEach(quickSuggestions, id: \.self) { term in
                             Button(term) {
                                 query = term
-                                Task { await performSearch() }
+                                startSearch()
                             }
                             .buttonStyle(.bordered)
                         }
                     }
-                    .padding(.horizontal, 40)
+                    .padding(.horizontal, 60)
                     .padding(.vertical, 6)
                 }
                 .scrollClipDisabled()
@@ -297,29 +316,29 @@ struct JKSearchScreen: View {
                             .font(.headline)
                             .foregroundStyle(.red)
                         Button("Reintentar") {
-                            Task { await performSearch() }
+                            startSearch()
                         }
                         .buttonStyle(.borderedProminent)
                     }
-                    .padding(.horizontal, 40)
+                    .padding(.horizontal, 60)
                 } else if didSearch && results.isEmpty {
                     Text("No se encontraron resultados para «\(activeQuery)».")
                         .font(.headline)
                         .foregroundStyle(.secondary)
-                        .padding(.horizontal, 40)
+                        .padding(.horizontal, 60)
                         .padding(.top, 50)
                 } else if results.isEmpty {
                     Text("Escribe el nombre de un anime o selecciona una sugerencia rápida.")
                         .font(.headline)
                         .foregroundStyle(.secondary)
-                        .padding(.horizontal, 40)
+                        .padding(.horizontal, 60)
                         .padding(.top, 50)
                 } else {
                     if let errorMessage {
                         Text(errorMessage)
                             .font(.callout)
                             .foregroundStyle(.red)
-                            .padding(.horizontal, 40)
+                            .padding(.horizontal, 60)
                     }
 
                     JKAnimeGridSection(
@@ -332,15 +351,22 @@ struct JKSearchScreen: View {
                     )
                 }
             }
-            .padding(.top, 46)
+            .padding(.top, 36)
             .padding(.bottom, 80)
         }
         .scrollClipDisabled()
     }
 
-    private func performSearch() async {
+    private func startSearch() {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
+        activeSearchTask?.cancel()
+        activeSearchTask = Task {
+            await performSearch(trimmed)
+        }
+    }
+
+    private func performSearch(_ trimmed: String) async {
         activeQuery = trimmed
         page = 1
         hasMore = false
@@ -350,12 +376,17 @@ struct JKSearchScreen: View {
         errorMessage = nil
         do {
             let res = try await JKNetworkClient.shared.search(query: trimmed, page: 1)
+            guard !Task.isCancelled else { return }
             results = res.items
             hasMore = res.hasNextPage
         } catch {
-            errorMessage = error.localizedDescription
+            if !Task.isCancelled {
+                errorMessage = error.localizedDescription
+            }
         }
-        isSearching = false
+        if !Task.isCancelled {
+            isSearching = false
+        }
     }
 
     private func loadMoreResults() async {

@@ -63,7 +63,7 @@ struct JKHomeScreen: View {
                     }
                 }
             }
-            .padding(.top, 36)
+            .padding(.top, 24)
             .padding(.bottom, 80)
         }
         .scrollClipDisabled()
@@ -90,7 +90,7 @@ struct JKHomeScreen: View {
 
             Spacer()
         }
-        .padding(.horizontal, 40)
+        .padding(.horizontal, 60)
     }
 
     private var heroShelf: some View {
@@ -108,7 +108,7 @@ struct JKHomeScreen: View {
                         .buttonStyle(.card)
                     }
                 }
-                .padding(.horizontal, 40)
+                .padding(.horizontal, 60)
                 .padding(.vertical, 22)
             }
             .scrollClipDisabled()
@@ -193,7 +193,7 @@ struct JKHomeScreen: View {
                         .buttonStyle(.card)
                     }
                 }
-                .padding(.horizontal, 40)
+                .padding(.horizontal, 60)
                 .padding(.vertical, 22)
             }
             .scrollClipDisabled()
@@ -216,7 +216,7 @@ struct JKHomeScreen: View {
                         .buttonStyle(.card)
                     }
                 }
-                .padding(.horizontal, 40)
+                .padding(.horizontal, 60)
                 .padding(.vertical, 22)
             }
             .scrollClipDisabled()
@@ -245,7 +245,7 @@ struct JKHomeScreen: View {
                         .buttonStyle(.card)
                     }
                 }
-                .padding(.horizontal, 40)
+                .padding(.horizontal, 60)
                 .padding(.vertical, 22)
             }
             .scrollClipDisabled()

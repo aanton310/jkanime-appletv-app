@@ -12,18 +12,35 @@ final class JKHistoryStore: ObservableObject {
     private let watchedStorageKey = "jk_clean_watched_ids_v1"
 
     private init() {
+        reloadFromStorage()
+    }
+
+    func reloadFromStorage() {
+        var loadedWatched: Set<String> = []
         if let saved = UserDefaults.standard.stringArray(forKey: watchedStorageKey) {
-            watchedIDs = Set(saved)
+            for raw in saved {
+                if let u = URL(string: raw) {
+                    loadedWatched.insert(Self.normalize(u))
+                } else {
+                    loadedWatched.insert(raw.trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased())
+                }
+            }
         }
+        watchedIDs = loadedWatched
+
         if let data = UserDefaults.standard.data(forKey: entriesStorageKey),
            let decoded = try? JSONDecoder().decode([JKHistoryEntry].self, from: data) {
-            entries = decoded
+            entries = Self.deduplicatedHistory(decoded)
+        } else {
+            entries = []
         }
+        persist()
+        UserDefaults.standard.set(Array(watchedIDs), forKey: watchedStorageKey)
     }
 
     func isWatched(_ url: URL) -> Bool {
         let key = Self.normalize(url)
-        return watchedIDs.contains(key) || watchedIDs.contains(url.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/")))
+        return watchedIDs.contains(key)
     }
 
     func recordPlayback(_ video: JKPlayableVideo) {
@@ -67,20 +84,55 @@ final class JKHistoryStore: ObservableObject {
         guard !remoteEntries.isEmpty else { return }
         var changed = false
         for item in remoteEntries.reversed() {
-            watchedIDs.insert(item.id)
-            if !entries.contains(where: { $0.id == item.id }) {
-                entries.append(item)
+            let normKey = Self.normalize(item.episodeURL)
+            watchedIDs.insert(normKey)
+            if !entries.contains(where: { Self.normalize($0.episodeURL) == normKey || $0.id == normKey }) {
+                let canonical = JKHistoryEntry(
+                    id: normKey,
+                    episodeTitle: item.episodeTitle,
+                    seriesTitle: item.seriesTitle,
+                    episodeNumber: item.episodeNumber,
+                    slug: item.slug,
+                    episodeURL: item.episodeURL,
+                    seriesURL: item.seriesURL,
+                    thumbnailURL: item.thumbnailURL,
+                    watchedAt: item.watchedAt
+                )
+                entries.append(canonical)
                 changed = true
             }
         }
         UserDefaults.standard.set(Array(watchedIDs), forKey: watchedStorageKey)
         if changed {
-            entries.sort { $0.watchedAt > $1.watchedAt }
+            entries = Self.deduplicatedHistory(entries)
             if entries.count > 150 {
                 entries = Array(entries.prefix(150))
             }
             persist()
         }
+    }
+
+    private static func deduplicatedHistory(_ raw: [JKHistoryEntry]) -> [JKHistoryEntry] {
+        var byKey: [String: JKHistoryEntry] = [:]
+        for entry in raw {
+            let normKey = normalize(entry.episodeURL)
+            let normalized = JKHistoryEntry(
+                id: normKey,
+                episodeTitle: entry.episodeTitle,
+                seriesTitle: entry.seriesTitle,
+                episodeNumber: entry.episodeNumber,
+                slug: entry.slug,
+                episodeURL: entry.episodeURL,
+                seriesURL: entry.seriesURL,
+                thumbnailURL: entry.thumbnailURL,
+                watchedAt: entry.watchedAt
+            )
+            if let existing = byKey[normKey], existing.watchedAt >= normalized.watchedAt {
+                continue
+            }
+            byKey[normKey] = normalized
+        }
+        return byKey.values.sorted { $0.watchedAt > $1.watchedAt }
     }
 
     func delete(_ entry: JKHistoryEntry) {
@@ -119,9 +171,16 @@ final class JKFavoritesStore: ObservableObject {
     private let storageKey = "jk_clean_favorites_v1"
 
     private init() {
+        reloadFromStorage()
+    }
+
+    func reloadFromStorage() {
         if let data = UserDefaults.standard.data(forKey: storageKey),
            let decoded = try? JSONDecoder().decode([JKFavoriteAnime].self, from: data) {
-            items = decoded
+            items = Self.deduplicatedFavorites(decoded)
+            persist()
+        } else {
+            items = []
         }
     }
 
@@ -147,11 +206,13 @@ final class JKFavoritesStore: ObservableObject {
         } else {
             items.removeAll { JKHistoryStore.normalize($0.seriesURL) == key || $0.id == key }
         }
+        items = Self.deduplicatedFavorites(items)
         persist()
     }
 
     func remove(_ item: JKFavoriteAnime) {
-        items.removeAll { $0.id == item.id }
+        let key = JKHistoryStore.normalize(item.seriesURL)
+        items.removeAll { JKHistoryStore.normalize($0.seriesURL) == key || $0.id == item.id }
         persist()
     }
 
@@ -160,7 +221,7 @@ final class JKFavoritesStore: ObservableObject {
         var changed = false
         for card in cards.reversed() {
             let key = JKHistoryStore.normalize(card.seriesURL)
-            if !items.contains(where: { $0.id == key }) {
+            if !items.contains(where: { JKHistoryStore.normalize($0.seriesURL) == key || $0.id == key }) {
                 items.insert(
                     JKFavoriteAnime(
                         id: key,
@@ -175,7 +236,28 @@ final class JKFavoritesStore: ObservableObject {
                 changed = true
             }
         }
-        if changed { persist() }
+        if changed {
+            items = Self.deduplicatedFavorites(items)
+            persist()
+        }
+    }
+
+    private static func deduplicatedFavorites(_ raw: [JKFavoriteAnime]) -> [JKFavoriteAnime] {
+        var seen: Set<String> = []
+        var result: [JKFavoriteAnime] = []
+        for entry in raw {
+            let key = JKHistoryStore.normalize(entry.seriesURL)
+            guard seen.insert(key).inserted else { continue }
+            result.append(JKFavoriteAnime(
+                id: key,
+                title: entry.title,
+                seriesURL: entry.seriesURL,
+                posterURL: entry.posterURL,
+                typeLabel: entry.typeLabel,
+                savedAt: entry.savedAt
+            ))
+        }
+        return result
     }
 
     private func persist() {
@@ -194,9 +276,16 @@ final class JKSavedStore: ObservableObject {
     private let storageKey = "jk_clean_saved_animes_v1"
 
     private init() {
+        reloadFromStorage()
+    }
+
+    func reloadFromStorage() {
         if let data = UserDefaults.standard.data(forKey: storageKey),
            let decoded = try? JSONDecoder().decode([JKSavedAnimeItem].self, from: data) {
-            items = decoded
+            items = Self.deduplicatedSaved(decoded)
+            persist()
+        } else {
+            items = []
         }
     }
 
@@ -223,6 +312,7 @@ final class JKSavedStore: ObservableObject {
         } else {
             items.removeAll { JKHistoryStore.normalize($0.seriesURL) == key || $0.id == key }
         }
+        items = Self.deduplicatedSaved(items)
         persist()
     }
 
@@ -230,22 +320,57 @@ final class JKSavedStore: ObservableObject {
         guard !remoteItems.isEmpty else { return }
         var changed = false
         for remote in remoteItems.reversed() {
-            if let existingIndex = items.firstIndex(where: { $0.id == remote.id }) {
+            let key = JKHistoryStore.normalize(remote.seriesURL)
+            if let existingIndex = items.firstIndex(where: { JKHistoryStore.normalize($0.seriesURL) == key || $0.id == key }) {
                 if items[existingIndex].status != remote.status {
                     items[existingIndex].status = remote.status
                     changed = true
                 }
             } else {
-                items.insert(remote, at: 0)
+                let canonical = JKSavedAnimeItem(
+                    id: key,
+                    animeID: remote.animeID,
+                    title: remote.title,
+                    seriesURL: remote.seriesURL,
+                    posterURL: remote.posterURL,
+                    typeLabel: remote.typeLabel,
+                    status: remote.status,
+                    savedAt: remote.savedAt
+                )
+                items.insert(canonical, at: 0)
                 changed = true
             }
         }
-        if changed { persist() }
+        if changed {
+            items = Self.deduplicatedSaved(items)
+            persist()
+        }
     }
 
     func remove(_ item: JKSavedAnimeItem) {
-        items.removeAll { $0.id == item.id }
+        let key = JKHistoryStore.normalize(item.seriesURL)
+        items.removeAll { JKHistoryStore.normalize($0.seriesURL) == key || $0.id == item.id }
         persist()
+    }
+
+    private static func deduplicatedSaved(_ raw: [JKSavedAnimeItem]) -> [JKSavedAnimeItem] {
+        var seen: Set<String> = []
+        var result: [JKSavedAnimeItem] = []
+        for entry in raw {
+            let key = JKHistoryStore.normalize(entry.seriesURL)
+            guard seen.insert(key).inserted else { continue }
+            result.append(JKSavedAnimeItem(
+                id: key,
+                animeID: entry.animeID,
+                title: entry.title,
+                seriesURL: entry.seriesURL,
+                posterURL: entry.posterURL,
+                typeLabel: entry.typeLabel,
+                status: entry.status,
+                savedAt: entry.savedAt
+            ))
+        }
+        return result
     }
 
     private func persist() {
