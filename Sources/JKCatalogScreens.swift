@@ -249,62 +249,36 @@ struct JKSearchScreen: View {
     @State private var query = ""
     @State private var activeQuery = ""
     @State private var results: [JKAnimeSummary] = []
+    @State private var recentQueries: [String] = []
     @State private var page = 1
     @State private var hasMore = false
     @State private var isSearching = false
-    @State private var didSearch = false
+    @State private var isLoadingMore = false
+    @State private var hasExecutedSearch = false
     @State private var errorMessage: String?
     @State private var activeSearchTask: Task<Void, Never>?
 
     private let quickSuggestions = ["One Piece", "Naruto", "Solo Leveling", "Dragon Ball", "Bleach", "Attack on Titan"]
 
+    private var normalizedQuery: String {
+        JKNetworkClient.normalizeSearchQuery(query)
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
-                JKSectionHeader(
-                    title: "Buscar en JKAnime",
-                    subtitle: results.isEmpty ? nil : "\(results.count) resultados",
-                    systemImage: "magnifyingglass"
-                )
-
-                HStack(spacing: 18) {
-                    TextField("Buscar anime en JKAnime…", text: $query)
-                        .autocorrectionDisabled(true)
-                        .onSubmit {
-                            startSearch()
-                        }
-
-                    Button {
-                        startSearch()
-                    } label: {
-                        Label("Buscar", systemImage: "magnifyingglass")
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(isSearching || query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                if !results.isEmpty {
+                    JKSectionHeader(
+                        title: "Resultados para «\(activeQuery)»",
+                        subtitle: "\(results.count) títulos",
+                        systemImage: "magnifyingglass"
+                    )
                 }
-                .padding(.horizontal, 60)
-                .focusSection()
 
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 14) {
-                        ForEach(quickSuggestions, id: \.self) { term in
-                            Button(term) {
-                                query = term
-                                startSearch()
-                            }
-                            .buttonStyle(.bordered)
-                        }
-                    }
-                    .padding(.horizontal, 60)
-                    .padding(.vertical, 6)
-                }
-                .scrollClipDisabled()
-                .focusSection()
-
-                if isSearching && results.isEmpty {
+                if isSearching || (!normalizedQuery.isEmpty && activeQuery != normalizedQuery && errorMessage == nil) {
                     VStack(spacing: 16) {
                         ProgressView().scaleEffect(1.4)
-                        Text("Buscando en JKAnime…")
+                        Text("Buscando «\(normalizedQuery)» en JKAnime…")
                             .font(.headline)
                             .foregroundStyle(.secondary)
                     }
@@ -316,24 +290,34 @@ struct JKSearchScreen: View {
                             .font(.headline)
                             .foregroundStyle(.red)
                         Button("Reintentar") {
-                            startSearch()
+                            triggerSearch(immediate: true)
                         }
                         .buttonStyle(.borderedProminent)
                     }
-                    .padding(.horizontal, 60)
-                } else if didSearch && results.isEmpty {
-                    Text("No se encontraron resultados para «\(activeQuery)».")
-                        .font(.headline)
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 60)
-                        .padding(.top, 50)
-                } else if results.isEmpty {
-                    Text("Escribe el nombre de un anime o selecciona una sugerencia rápida.")
-                        .font(.headline)
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 60)
-                        .padding(.top, 50)
-                } else {
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 70)
+                } else if normalizedQuery.isEmpty {
+                    suggestionsContent
+                } else if hasExecutedSearch && results.isEmpty {
+                    VStack(spacing: 18) {
+                        Image(systemName: "magnifyingglass.circle")
+                            .font(.system(size: 56))
+                            .foregroundStyle(.secondary)
+                        Text("No se encontraron resultados para «\(activeQuery)».")
+                            .font(.title3.weight(.semibold))
+                        Text("Prueba con otra palabra clave del título o una sugerencia.")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                        Button {
+                            clearSearch()
+                        } label: {
+                            Label("Limpiar búsqueda", systemImage: "xmark.circle")
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 60)
+                } else if !results.isEmpty {
                     if let errorMessage {
                         Text(errorMessage)
                             .font(.callout)
@@ -344,44 +328,158 @@ struct JKSearchScreen: View {
                     JKAnimeGridSection(
                         items: results,
                         hasMore: hasMore,
-                        isLoadingMore: isSearching,
+                        isLoadingMore: isLoadingMore,
                         nextPage: page + 1,
                         onOpenSeries: onOpenSeries,
                         onLoadMore: { Task { await loadMoreResults() } }
                     )
                 }
             }
-            .padding(.top, 36)
+            .padding(.top, 24)
             .padding(.bottom, 80)
         }
-        .scrollClipDisabled()
-    }
-
-    private func startSearch() {
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        activeSearchTask?.cancel()
-        activeSearchTask = Task {
-            await performSearch(trimmed)
+        .searchable(text: $query, prompt: "Buscar anime en JKAnime")
+        .onSubmit(of: .search) {
+            triggerSearch(immediate: true)
+        }
+        .onChange(of: query) { _, newValue in
+            handleQueryChanged(newValue)
         }
     }
 
-    private func performSearch(_ trimmed: String) async {
-        activeQuery = trimmed
+    private var suggestionsContent: some View {
+        VStack(alignment: .leading, spacing: 26) {
+            if !recentQueries.isEmpty {
+                VStack(alignment: .leading, spacing: 14) {
+                    JKSectionHeader(title: "Búsquedas recientes", systemImage: "clock.arrow.circlepath")
+
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 14) {
+                            ForEach(recentQueries, id: \.self) { term in
+                                Button {
+                                    query = term
+                                    triggerSearch(immediate: true)
+                                } label: {
+                                    Label(term, systemImage: "clock.arrow.circlepath")
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .tint(Color.white.opacity(0.18))
+                            }
+                        }
+                        .padding(.horizontal, 60)
+                        .padding(.vertical, 8)
+                    }
+                    .scrollClipDisabled()
+                }
+                .focusSection()
+            }
+
+            VStack(alignment: .leading, spacing: 14) {
+                JKSectionHeader(title: "Sugerencias rápidas (toca para buscar)", systemImage: "sparkles")
+
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 14) {
+                        ForEach(quickSuggestions, id: \.self) { term in
+                            Button(term) {
+                                query = term
+                                triggerSearch(immediate: true)
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(Color.white.opacity(0.16))
+                        }
+                    }
+                    .padding(.horizontal, 60)
+                    .padding(.vertical, 8)
+                }
+                .scrollClipDisabled()
+            }
+            .focusSection()
+
+            Text("Usa el teclado superior de Apple TV o elige una sugerencia para buscar.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 60)
+        }
+    }
+
+    private func handleQueryChanged(_ newValue: String) {
+        let normalized = JKNetworkClient.normalizeSearchQuery(newValue)
+        activeSearchTask?.cancel()
+        errorMessage = nil
+
+        if normalized.isEmpty {
+            activeQuery = ""
+            results = []
+            page = 1
+            hasMore = false
+            hasExecutedSearch = false
+            isSearching = false
+            isLoadingMore = false
+            return
+        }
+
+        guard normalized.count >= 2 else { return }
+        activeSearchTask = Task {
+            try? await Task.sleep(nanoseconds: 450_000_000)
+            guard !Task.isCancelled else { return }
+            await performSearch(normalized)
+        }
+    }
+
+    private func triggerSearch(immediate: Bool) {
+        let normalized = normalizedQuery
+        guard !normalized.isEmpty else { return }
+        activeSearchTask?.cancel()
+        activeSearchTask = Task {
+            if !immediate {
+                try? await Task.sleep(nanoseconds: 250_000_000)
+                guard !Task.isCancelled else { return }
+            }
+            await performSearch(normalized)
+        }
+    }
+
+    private func clearSearch() {
+        activeSearchTask?.cancel()
+        query = ""
+        activeQuery = ""
+        results = []
+        page = 1
+        hasMore = false
+        hasExecutedSearch = false
+        isSearching = false
+        isLoadingMore = false
+        errorMessage = nil
+    }
+
+    private func performSearch(_ normalized: String) async {
         page = 1
         hasMore = false
         results = []
         isSearching = true
-        didSearch = true
+        isLoadingMore = false
         errorMessage = nil
         do {
-            let res = try await JKNetworkClient.shared.search(query: trimmed, page: 1)
+            let res = try await JKNetworkClient.shared.search(query: normalized, page: 1)
             guard !Task.isCancelled else { return }
             results = res.items
+            activeQuery = normalized
+            hasExecutedSearch = true
             hasMore = res.hasNextPage
+            if !res.items.isEmpty {
+                recentQueries.removeAll { $0.caseInsensitiveCompare(normalized) == .orderedSame }
+                recentQueries.insert(normalized, at: 0)
+                if recentQueries.count > 8 {
+                    recentQueries = Array(recentQueries.prefix(8))
+                }
+            }
+        } catch is CancellationError {
+            return
         } catch {
             if !Task.isCancelled {
                 errorMessage = error.localizedDescription
+                activeQuery = normalized
+                hasExecutedSearch = true
             }
         }
         if !Task.isCancelled {
@@ -390,8 +488,8 @@ struct JKSearchScreen: View {
     }
 
     private func loadMoreResults() async {
-        guard !isSearching, hasMore, !activeQuery.isEmpty else { return }
-        isSearching = true
+        guard !isSearching, !isLoadingMore, hasMore, !activeQuery.isEmpty else { return }
+        isLoadingMore = true
         errorMessage = nil
         let nextPage = page + 1
         do {
@@ -403,6 +501,6 @@ struct JKSearchScreen: View {
         } catch {
             errorMessage = error.localizedDescription
         }
-        isSearching = false
+        isLoadingMore = false
     }
 }

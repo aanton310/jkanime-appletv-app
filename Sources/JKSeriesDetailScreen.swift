@@ -1,6 +1,14 @@
 import SwiftUI
 
 struct JKSeriesDetailScreen: View {
+    private enum JKDetailFocusTarget: Hashable {
+        case start
+        case latest
+        case save
+        case like
+        case synopsisToggle
+    }
+
     let seriesURL: URL
     let onPlayEpisode: (URL) -> Void
 
@@ -14,8 +22,10 @@ struct JKSeriesDetailScreen: View {
     @State private var isLoadingMoreEpisodes = false
     @State private var isUpdatingLike = false
     @State private var showSaveDialog = false
+    @State private var showFullSynopsis = false
     @State private var likeBanner: String?
     @State private var errorMessage: String?
+    @FocusState private var focusedAction: JKDetailFocusTarget?
 
     var body: some View {
         Group {
@@ -44,11 +54,12 @@ struct JKSeriesDetailScreen: View {
                         episodesSection(detail)
                     }
                     .padding(.horizontal, 60)
-                    .padding(.vertical, 48)
+                    .padding(.top, 52)
+                    .padding(.bottom, 72)
                 }
-                .scrollClipDisabled()
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background {
             ZStack {
                 JKAmbientBackground()
@@ -75,10 +86,8 @@ struct JKSeriesDetailScreen: View {
             }
             .ignoresSafeArea()
         }
-        .task {
-            if detail == nil {
-                await load()
-            }
+        .task(id: seriesURL.absoluteString) {
+            await load()
         }
     }
 
@@ -127,11 +136,22 @@ struct JKSeriesDetailScreen: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
-                Text(detail.synopsis)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(6)
-                    .fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(detail.synopsis)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(showFullSynopsis ? nil : 7)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    if detail.synopsis.count > 260 {
+                        Button(showFullSynopsis ? "Mostrar menos" : "Leer sinopsis completa") {
+                            showFullSynopsis.toggle()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(Color.white.opacity(0.16))
+                        .focused($focusedAction, equals: .synopsisToggle)
+                    }
+                }
 
                 HStack(spacing: 18) {
                     if let first = detail.episodes.last {
@@ -141,6 +161,7 @@ struct JKSeriesDetailScreen: View {
                             Label("Empezar Ep. \(first.number)", systemImage: "play.fill")
                         }
                         .buttonStyle(.borderedProminent)
+                        .focused($focusedAction, equals: .start)
                     }
 
                     if let latest = detail.episodes.first, detail.episodes.count > 1 {
@@ -150,6 +171,7 @@ struct JKSeriesDetailScreen: View {
                             Label("Último Ep. \(latest.number)", systemImage: "bolt.fill")
                         }
                         .buttonStyle(.bordered)
+                        .focused($focusedAction, equals: .latest)
                     }
 
                     Button {
@@ -161,6 +183,7 @@ struct JKSeriesDetailScreen: View {
                         )
                     }
                     .buttonStyle(.bordered)
+                    .focused($focusedAction, equals: .save)
                     .disabled(isUpdatingLike)
 
                     Button {
@@ -176,6 +199,7 @@ struct JKSeriesDetailScreen: View {
                         }
                     }
                     .buttonStyle(.bordered)
+                    .focused($focusedAction, equals: .like)
                     .disabled(isUpdatingLike)
                 }
                 .padding(.top, 8)
@@ -291,6 +315,7 @@ struct JKSeriesDetailScreen: View {
 
     private func load() async {
         isLoading = true
+        showFullSynopsis = false
         errorMessage = nil
         do {
             var fetched = try await JKNetworkClient.shared.fetchSeriesDetail(seriesURL: seriesURL)
@@ -305,10 +330,12 @@ struct JKSeriesDetailScreen: View {
                 }
             }
             detail = fetched
+            isLoading = false
+            focusedAction = fetched.episodes.isEmpty ? .save : .start
         } catch {
             errorMessage = error.localizedDescription
+            isLoading = false
         }
-        isLoading = false
     }
 
     private func loadMoreEpisodes(_ current: JKAnimeSeriesDetail) async {

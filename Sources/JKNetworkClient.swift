@@ -545,21 +545,78 @@ final class JKNetworkClient {
         return days
     }
 
+    static func normalizeSearchQuery(_ raw: String) -> String {
+        raw.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     func search(query: String, page: Int = 1) async throws -> (items: [JKAnimeSummary], hasNextPage: Bool) {
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return ([], false) }
+        let normalized = Self.normalizeSearchQuery(query)
+        guard !normalized.isEmpty else { return ([], false) }
+
+        let primary = try await fetchSearchPage(term: normalized, page: page)
+        if !primary.items.isEmpty || page > 1 {
+            return primary
+        }
+
+        for candidate in buildSearchFallbackQueries(for: normalized) {
+            try Task.checkCancellation()
+            let fallback = try await fetchSearchPage(term: candidate, page: 1)
+            if !fallback.items.isEmpty {
+                return fallback
+            }
+        }
+        return ([], false)
+    }
+
+    private func fetchSearchPage(term: String, page: Int) async throws -> (items: [JKAnimeSummary], hasNextPage: Bool) {
         var allowed = CharacterSet.alphanumerics
         allowed.insert(charactersIn: "-._~ ")
-        let encoded = (trimmed.addingPercentEncoding(withAllowedCharacters: allowed) ?? trimmed)
+        let encoded = (term.addingPercentEncoding(withAllowedCharacters: allowed) ?? term)
             .replacingOccurrences(of: " ", with: "%20")
         let suffix = page > 1 ? "/\(page)/" : "/"
         guard let url = URL(string: "https://jkanime.net/buscar/\(encoded)\(suffix)") else {
             throw JKClientError.invalidURL
         }
         let html = try await fetchHTML(url: url)
-        let items = parseAnimeItemCards(in: html)
+        var seen = Set<String>()
+        let items = parseAnimeItemCards(in: html).filter { seen.insert($0.id).inserted }
         let hasNext = html.contains("/buscar/\(encoded)/\(page + 1)") || html.contains("nav__next")
         return (items, hasNext)
+    }
+
+    private func buildSearchFallbackQueries(for normalized: String) -> [String] {
+        var candidates: [String] = []
+        var seen = Set<String>([normalized.lowercased()])
+
+        func appendCandidate(_ raw: String) {
+            let clean = Self.normalizeSearchQuery(raw)
+            let key = clean.lowercased()
+            guard !clean.isEmpty, clean.count >= 2, !seen.contains(key) else { return }
+            seen.insert(key)
+            candidates.append(clean)
+        }
+
+        let noPunctuation = normalized.replacingOccurrences(
+            of: "[:\\-—–/()\\[\\]¡!¿?'\".,·]+",
+            with: " ",
+            options: .regularExpression
+        )
+        let folded = noPunctuation.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "es_ES"))
+        appendCandidate(noPunctuation)
+        appendCandidate(folded)
+
+        let strippedSeason = noPunctuation.replacingOccurrences(
+            of: "\\b(temporada|season|parte|part|sub espanol|sub español|audio latino|latino|s)\\s*\\d*\\b",
+            with: " ",
+            options: [.regularExpression, .caseInsensitive]
+        )
+        appendCandidate(strippedSeason)
+
+        if let colonPrefix = normalized.components(separatedBy: ":").first {
+            appendCandidate(colonPrefix)
+        }
+        return candidates
     }
 
     // MARK: - Series Detail & Episodes

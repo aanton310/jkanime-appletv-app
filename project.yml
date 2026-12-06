@@ -17,11 +17,10 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: JKAnime
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         PRODUCT_BUNDLE_IDENTIFIER: com.appletv.jkanime.app
-        MARKETING_VERSION: "2.2.1"
-        CURRENT_PROJECT_VERSION: "7"
+        MARKETING_VERSION: "2.3.0"
+        CURRENT_PROJECT_VERSION: "8"
         SWIFT_VERSION: "5.0"
-        SDKROOT: appletvos
-        SUPPORTED_PLATFORMS: appletvos
+        SUPPORTED_PLATFORMS: "appletvos appletvsimulator"
         TARGETED_DEVICE_FAMILY: "3"
         TVOS_DEPLOYMENT_TARGET: "18.0"
         CODE_SIGN_IDENTITY: ""
