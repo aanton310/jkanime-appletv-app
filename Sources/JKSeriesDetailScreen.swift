@@ -161,7 +161,6 @@ struct JKSeriesDetailScreen: View {
                         )
                     }
                     .buttonStyle(.bordered)
-                    .tint(currentSaveStatus != nil ? Color.accentColor : nil)
                     .disabled(isUpdatingLike)
 
                     Button {
@@ -177,7 +176,6 @@ struct JKSeriesDetailScreen: View {
                         }
                     }
                     .buttonStyle(.bordered)
-                    .tint(isLiked ? .pink : nil)
                     .disabled(isUpdatingLike)
                 }
                 .padding(.top, 8)
