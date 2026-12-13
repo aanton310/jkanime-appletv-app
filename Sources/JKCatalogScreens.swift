@@ -195,7 +195,6 @@ struct JKDirectoryScreen: View {
             .padding(.bottom, 80)
         }
         .scrollClipDisabled()
-        }
         .onChange(of: pendingFocusID) { _, targetID in
             guard let targetID else { return }
             Task { @MainActor in
@@ -206,6 +205,7 @@ struct JKDirectoryScreen: View {
                 focusedItemID = targetID
                 pendingFocusID = nil
             }
+        }
         }
         .task {
             if items.isEmpty && scheduleDays.isEmpty {
@@ -370,7 +370,6 @@ struct JKSearchScreen: View {
             .padding(.top, 24)
             .padding(.bottom, 80)
         }
-        }
         .onChange(of: pendingFocusID) { _, targetID in
             guard let targetID else { return }
             Task { @MainActor in
@@ -381,6 +380,7 @@ struct JKSearchScreen: View {
                 focusedItemID = targetID
                 pendingFocusID = nil
             }
+        }
         }
         .searchable(text: $query, prompt: "Buscar anime en JKAnime")
         .onSubmit(of: .search) {
