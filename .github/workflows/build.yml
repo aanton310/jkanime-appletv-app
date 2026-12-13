@@ -36,6 +36,7 @@ jobs:
         run: xcodegen generate
 
       - name: Boot Apple TV 4K Simulator and Run UI Tests
+        if: ${{ !contains(github.event.head_commit.message, '[skip-sim]') }}
         run: |
           SIM_UDID=$(xcrun simctl list devices available | grep -E "Apple TV" | head -n 1 | grep -oE "[A-F0-9-]{36}")
           echo "Selected Apple TV Simulator UDID: $SIM_UDID"
@@ -54,7 +55,7 @@ jobs:
             test
 
       - name: Export Simulator Screenshots
-        if: always()
+        if: ${{ always() && !contains(github.event.head_commit.message, '[skip-sim]') }}
         run: |
           mkdir -p sim_screenshots
           if [ -d TestResult.xcresult ]; then
@@ -63,7 +64,7 @@ jobs:
           ls -la sim_screenshots || true
 
       - name: Upload Simulator Screenshots Artifact
-        if: always()
+        if: ${{ always() && !contains(github.event.head_commit.message, '[skip-sim]') }}
         uses: actions/upload-artifact@v4
         with:
           name: JKAnimeAppleTV-Simulator-Report
