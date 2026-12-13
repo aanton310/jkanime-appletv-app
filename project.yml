@@ -26,3 +26,31 @@ targets:
         CODE_SIGN_IDENTITY: ""
         CODE_SIGNING_REQUIRED: "NO"
         CODE_SIGNING_ALLOWED: "NO"
+  JKAnimeAppleTVUITests:
+    type: bundle.ui-testing
+    platform: tvOS
+    deploymentTarget: "18.0"
+    sources:
+      - UITests
+    dependencies:
+      - target: JKAnimeAppleTV
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: "YES"
+        PRODUCT_BUNDLE_IDENTIFIER: com.appletv.jkanime.app.uitests
+        TEST_TARGET_NAME: JKAnimeAppleTV
+        SWIFT_VERSION: "5.0"
+        SUPPORTED_PLATFORMS: "appletvos appletvsimulator"
+        TVOS_DEPLOYMENT_TARGET: "18.0"
+        CODE_SIGN_IDENTITY: ""
+        CODE_SIGNING_REQUIRED: "NO"
+        CODE_SIGNING_ALLOWED: "NO"
+schemes:
+  JKAnimeAppleTV:
+    build:
+      targets:
+        JKAnimeAppleTV: all
+        JKAnimeAppleTVUITests: [test]
+    test:
+      targets:
+        - JKAnimeAppleTVUITests
