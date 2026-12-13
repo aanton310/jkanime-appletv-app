@@ -36,28 +36,35 @@ private struct JKAnimeGridSection: View {
     ]
 
     var body: some View {
+        let rows = stride(from: 0, to: items.count, by: 5).map {
+            Array(items[$0..<min($0 + 5, items.count)])
+        }
         VStack(spacing: 28) {
-            LazyVGrid(columns: gridColumns, spacing: 46) {
-                ForEach(items) { anime in
-                    let itemKey = String(describing: anime.id)
-                    Button {
-                        onOpenSeries(anime.seriesURL)
-                    } label: {
-                        JKPosterTile(
-                            title: anime.title,
-                            subtitle: anime.statusLabel,
-                            imageURL: anime.posterURL,
-                            topBadge: anime.typeLabel,
-                            secondaryBadge: anime.isLatino ? "LAT" : ""
-                        )
+            LazyVStack(alignment: .leading, spacing: 46) {
+                ForEach(Array(rows.enumerated()), id: \.offset) { _, rowItems in
+                    HStack(spacing: 40) {
+                        ForEach(rowItems) { anime in
+                            let itemKey = String(describing: anime.id)
+                            Button {
+                                onOpenSeries(anime.seriesURL)
+                            } label: {
+                                JKPosterTile(
+                                    title: anime.title,
+                                    subtitle: anime.statusLabel,
+                                    imageURL: anime.posterURL,
+                                    topBadge: anime.typeLabel,
+                                    secondaryBadge: anime.isLatino ? "LAT" : ""
+                                )
+                            }
+                            .buttonStyle(.card)
+                            .id(itemKey)
+                            .focused($focusedItemID, equals: itemKey)
+                        }
+                        Spacer(minLength: 0)
                     }
-                    .buttonStyle(.card)
-                    .id(itemKey)
-                    .focused($focusedItemID, equals: itemKey)
                 }
             }
             .padding(.horizontal, 60)
-            .focusSection()
 
             if hasMore {
                 HStack {
@@ -67,20 +74,26 @@ private struct JKAnimeGridSection: View {
                         onLoadMore()
                     } label: {
                         HStack(spacing: 12) {
-                            if isLoadingMore {
-                                ProgressView()
-                            } else {
-                                Image(systemName: "plus.circle.fill")
+                            ZStack {
+                                if isLoadingMore {
+                                    ProgressView()
+                                } else {
+                                    Image(systemName: "plus.circle.fill")
+                                }
                             }
+                            .frame(width: 28, height: 28)
                             Text(isLoadingMore ? "Cargando página \(nextPage)…" : "Cargar página \(nextPage)")
                         }
+                        .frame(minWidth: 460)
                     }
                     .buttonStyle(.borderedProminent)
                     .id("jk_load_more")
                     .focused($focusedItemID, equals: "jk_load_more")
                     Spacer()
                 }
+                .frame(maxWidth: .infinity)
                 .padding(.top, 10)
+                .focusSection()
             }
         }
     }
