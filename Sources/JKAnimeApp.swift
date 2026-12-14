@@ -48,7 +48,7 @@ struct JKRootTabContainer: View {
                 TabView(selection: $selectedTab) {
                     JKHomeScreen(
                         onOpenSeries: openSeries,
-                        onPlayEpisode: playOrChooseSource
+                        onPlayEpisode: openSeriesFromEpisode
                     )
                     .tag(JKRootTab.inicio)
                     .tabItem {
@@ -151,6 +151,31 @@ struct JKRootTabContainer: View {
             return
         }
         navigationPath.append(JKNavigationTarget(url: url))
+    }
+
+    private func openSeriesFromEpisode(_ episodeURL: URL) {
+        if episodeURL.path.hasPrefix("/anime/") {
+            openSeries(episodeURL)
+            return
+        }
+        isResolvingVideo = true
+        Task {
+            do {
+                let info = try await JKNetworkClient.shared.resolveEpisodeSources(episodeURL: episodeURL)
+                isResolvingVideo = false
+                if let seriesURL = info.seriesURL {
+                    openSeries(seriesURL)
+                } else {
+                    sheetEpisodeTarget = JKSheetEpisodeTarget(episodeURL: episodeURL, initialError: nil)
+                }
+            } catch {
+                isResolvingVideo = false
+                sheetEpisodeTarget = JKSheetEpisodeTarget(
+                    episodeURL: episodeURL,
+                    initialError: error.localizedDescription
+                )
+            }
+        }
     }
 
     private func playOrChooseSource(_ episodeURL: URL) {
