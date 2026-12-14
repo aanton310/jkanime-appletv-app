@@ -277,45 +277,33 @@ struct JKBusyOverlay: View {
 
 struct JKVideoPlayerController: UIViewControllerRepresentable {
     let video: JKPlayableVideo
+    let episodes: [JKEpisodeItem]
+    let currentIndex: Int?
     let onPlaybackReady: () -> Void
     let onPlaybackFailed: (String) -> Void
+    let onLoadingNextChanged: (Bool) -> Void
 
     func makeCoordinator() -> Coordinator {
         Coordinator(
+            video: video,
+            episodes: episodes,
+            currentIndex: currentIndex,
             onPlaybackReady: onPlaybackReady,
-            onPlaybackFailed: onPlaybackFailed
+            onPlaybackFailed: onPlaybackFailed,
+            onLoadingNextChanged: onLoadingNextChanged
         )
     }
 
     func makeUIViewController(context: Context) -> AVPlayerViewController {
         let vc = AVPlayerViewController()
-        let options: [String: Any] = video.headers.isEmpty
-            ? [:]
-            : ["AVURLAssetHTTPHeaderFieldsKey": video.headers]
-        let asset = AVURLAsset(url: video.streamURL, options: options)
-        let item = AVPlayerItem(asset: asset)
-
-        let titleMeta = AVMutableMetadataItem()
-        titleMeta.identifier = .commonIdentifierTitle
-        titleMeta.value = video.episodeTitle as NSString
-        titleMeta.extendedLanguageTag = "es"
-
-        let descMeta = AVMutableMetadataItem()
-        descMeta.identifier = .commonIdentifierDescription
-        descMeta.value = "\(video.seriesTitle) · \(video.serverLabel)" as NSString
-        descMeta.extendedLanguageTag = "es"
-
-        item.externalMetadata = [titleMeta, descMeta]
-
-        let player = AVPlayer(playerItem: item)
-        context.coordinator.observe(item: item)
-        vc.player = player
         vc.showsPlaybackControls = true
-        player.play()
+        context.coordinator.attach(to: vc)
         return vc
     }
 
-    func updateUIViewController(_ uiViewController: AVPlayerViewController, context: Context) {}
+    func updateUIViewController(_ uiViewController: AVPlayerViewController, context: Context) {
+        context.coordinator.updateTransportMenu(on: uiViewController)
+    }
 
     static func dismantleUIViewController(_ uiViewController: AVPlayerViewController, coordinator: Coordinator) {
         coordinator.invalidate()
@@ -324,19 +312,160 @@ struct JKVideoPlayerController: UIViewControllerRepresentable {
     }
 
     final class Coordinator {
+        private var currentVideo: JKPlayableVideo
+        private let episodes: [JKEpisodeItem]
+        private var currentIndex: Int?
         private let onPlaybackReady: () -> Void
         private let onPlaybackFailed: (String) -> Void
+        private let onLoadingNextChanged: (Bool) -> Void
+
+        private weak var playerViewController: AVPlayerViewController?
+        private var player: AVPlayer?
         private var statusObserver: NSKeyValueObservation?
         private var failedObserver: NSObjectProtocol?
+        private var endObserver: NSObjectProtocol?
         private var didReportReady = false
         private var didReportFailure = false
+        private var isAdvancing = false
 
-        init(onPlaybackReady: @escaping () -> Void, onPlaybackFailed: @escaping (String) -> Void) {
+        init(
+            video: JKPlayableVideo,
+            episodes: [JKEpisodeItem],
+            currentIndex: Int?,
+            onPlaybackReady: @escaping () -> Void,
+            onPlaybackFailed: @escaping (String) -> Void,
+            onLoadingNextChanged: @escaping (Bool) -> Void
+        ) {
+            self.currentVideo = video
+            self.episodes = episodes
+            self.currentIndex = currentIndex
             self.onPlaybackReady = onPlaybackReady
             self.onPlaybackFailed = onPlaybackFailed
+            self.onLoadingNextChanged = onLoadingNextChanged
+            if self.currentIndex == nil, !episodes.isEmpty {
+                let targetKey = JKHistoryStore.normalize(video.episodeURL)
+                self.currentIndex = episodes.firstIndex { JKHistoryStore.normalize($0.episodeURL) == targetKey }
+            }
+        }
+
+        func attach(to controller: AVPlayerViewController) {
+            self.playerViewController = controller
+            let item = makePlayerItem(for: currentVideo)
+            let avPlayer = AVPlayer(playerItem: item)
+            self.player = avPlayer
+            controller.player = avPlayer
+            observe(item: item)
+            updateTransportMenu(on: controller)
+            avPlayer.play()
+        }
+
+        private func makePlayerItem(for video: JKPlayableVideo) -> AVPlayerItem {
+            let options: [String: Any] = video.headers.isEmpty
+                ? [:]
+                : ["AVURLAssetHTTPHeaderFieldsKey": video.headers]
+            let asset = AVURLAsset(url: video.streamURL, options: options)
+            let item = AVPlayerItem(asset: asset)
+
+            let titleMeta = AVMutableMetadataItem()
+            titleMeta.identifier = .commonIdentifierTitle
+            titleMeta.value = video.episodeTitle as NSString
+            titleMeta.extendedLanguageTag = "es"
+
+            let descMeta = AVMutableMetadataItem()
+            descMeta.identifier = .commonIdentifierDescription
+            descMeta.value = "\(video.seriesTitle) · \(video.serverLabel)" as NSString
+            descMeta.extendedLanguageTag = "es"
+
+            let subMeta = AVMutableMetadataItem()
+            subMeta.identifier = .iTunesMetadataTrackSubTitle
+            subMeta.value = video.seriesTitle as NSString
+            subMeta.extendedLanguageTag = "es"
+
+            item.externalMetadata = [titleMeta, descMeta, subMeta]
+            return item
+        }
+
+        private func nextEpisodeTarget() -> (url: URL, subtitle: String, nextIndex: Int?)? {
+            if let idx = currentIndex {
+                let nextIdx = idx - 1
+                if nextIdx >= 0, episodes.indices.contains(nextIdx) {
+                    let ep = episodes[nextIdx]
+                    return (ep.episodeURL, "Ep. \(ep.number)", nextIdx)
+                }
+            }
+            if !episodes.isEmpty {
+                let currentKey = JKHistoryStore.normalize(currentVideo.episodeURL)
+                if let idx = episodes.firstIndex(where: { JKHistoryStore.normalize($0.episodeURL) == currentKey }) {
+                    let nextIdx = idx - 1
+                    if nextIdx >= 0, episodes.indices.contains(nextIdx) {
+                        let ep = episodes[nextIdx]
+                        return (ep.episodeURL, "Ep. \(ep.number)", nextIdx)
+                    }
+                }
+            }
+            if let fallbackURL = currentVideo.nextEpisodeURL {
+                return (fallbackURL, "Siguiente capítulo", nil)
+            }
+            return nil
+        }
+
+        func updateTransportMenu(on controller: AVPlayerViewController) {
+            if let next = nextEpisodeTarget() {
+                let action = UIAction(
+                    title: "Siguiente Episodio",
+                    subtitle: next.subtitle,
+                    image: UIImage(systemName: "forward.end.fill")
+                ) { [weak self] _ in
+                    Task { @MainActor [weak self] in
+                        await self?.advanceToNextEpisode()
+                    }
+                }
+                controller.transportBarCustomMenuItems = [action]
+            } else {
+                controller.transportBarCustomMenuItems = []
+            }
+        }
+
+        @MainActor
+        private func advanceToNextEpisode() async {
+            guard !isAdvancing, let target = nextEpisodeTarget() else { return }
+            isAdvancing = true
+            onLoadingNextChanged(true)
+            defer {
+                isAdvancing = false
+                onLoadingNextChanged(false)
+            }
+
+            do {
+                let info = try await JKNetworkClient.shared.resolveEpisodeSources(episodeURL: target.url)
+                let nextVideo = try await JKNetworkClient.shared.resolveBestPlayableVideo(info: info)
+
+                currentVideo = nextVideo
+                if let resolvedIdx = target.nextIndex {
+                    currentIndex = resolvedIdx
+                } else {
+                    let key = JKHistoryStore.normalize(nextVideo.episodeURL)
+                    currentIndex = episodes.firstIndex { JKHistoryStore.normalize($0.episodeURL) == key }
+                }
+
+                let nextItem = makePlayerItem(for: nextVideo)
+                invalidateObservers()
+                observe(item: nextItem)
+                player?.replaceCurrentItem(with: nextItem)
+                player?.play()
+
+                if let vc = playerViewController {
+                    updateTransportMenu(on: vc)
+                }
+                JKHistoryStore.shared.recordPlayback(nextVideo)
+            } catch {
+                onPlaybackFailed("No se pudo cargar el siguiente episodio: \(error.localizedDescription)")
+            }
         }
 
         func observe(item: AVPlayerItem) {
+            didReportReady = false
+            didReportFailure = false
             statusObserver = item.observe(\.status, options: [.new]) { [weak self] observedItem, _ in
                 guard let self else { return }
                 switch observedItem.status {
@@ -364,6 +493,16 @@ struct JKVideoPlayerController: UIViewControllerRepresentable {
                 let nsError = notification.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? NSError
                 self.emitFailure(for: item, fallbackError: nsError)
             }
+
+            endObserver = NotificationCenter.default.addObserver(
+                forName: .AVPlayerItemDidPlayToEndTime,
+                object: item,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    await self?.advanceToNextEpisode()
+                }
+            }
         }
 
         private func emitFailure(for item: AVPlayerItem, fallbackError: NSError? = nil) {
@@ -384,13 +523,21 @@ struct JKVideoPlayerController: UIViewControllerRepresentable {
             }
         }
 
-        func invalidate() {
+        private func invalidateObservers() {
             statusObserver?.invalidate()
             statusObserver = nil
             if let failedObserver {
                 NotificationCenter.default.removeObserver(failedObserver)
                 self.failedObserver = nil
             }
+            if let endObserver {
+                NotificationCenter.default.removeObserver(endObserver)
+                self.endObserver = nil
+            }
+        }
+
+        func invalidate() {
+            invalidateObservers()
         }
 
         deinit {
@@ -401,18 +548,33 @@ struct JKVideoPlayerController: UIViewControllerRepresentable {
 
 struct JKFullScreenPlayerView: View {
     let video: JKPlayableVideo
+    var episodes: [JKEpisodeItem] = []
+    var currentIndex: Int? = nil
     let onPlaybackFailed: (String) -> Void
 
+    @State private var isLoadingNext = false
+
     var body: some View {
-        JKVideoPlayerController(
-            video: video,
-            onPlaybackReady: {
-                JKHistoryStore.shared.recordPlayback(video)
-            },
-            onPlaybackFailed: { message in
-                onPlaybackFailed(message)
+        ZStack {
+            JKVideoPlayerController(
+                video: video,
+                episodes: episodes,
+                currentIndex: currentIndex,
+                onPlaybackReady: {
+                    JKHistoryStore.shared.recordPlayback(video)
+                },
+                onPlaybackFailed: { message in
+                    onPlaybackFailed(message)
+                },
+                onLoadingNextChanged: { loading in
+                    isLoadingNext = loading
+                }
+            )
+            .ignoresSafeArea()
+
+            if isLoadingNext {
+                JKBusyOverlay(message: "Cargando siguiente episodio…")
             }
-        )
-        .ignoresSafeArea()
+        }
     }
 }

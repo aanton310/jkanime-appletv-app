@@ -37,6 +37,8 @@ struct JKRootTabContainer: View {
     @State private var navigationPath: [JKNavigationTarget] = []
     @State private var sheetEpisodeTarget: JKSheetEpisodeTarget?
     @State private var activeVideo: JKPlayableVideo?
+    @State private var activeEpisodes: [JKEpisodeItem] = []
+    @State private var activeEpisodeIndex: Int?
     @State private var isResolvingVideo = false
     @State private var resolveError: String?
 
@@ -83,7 +85,7 @@ struct JKRootTabContainer: View {
 
                     JKHistoryScreen(
                         onOpenSeries: openSeries,
-                        onPlayEpisode: playOrChooseSource,
+                        onPlayEpisode: { playOrChooseSource($0) },
                         onBrowseDirectory: { selectedTab = .directorio }
                     )
                     .tag(JKRootTab.historial)
@@ -120,13 +122,19 @@ struct JKRootTabContainer: View {
                 episodeURL: target.episodeURL,
                 initialError: target.initialError,
                 onOpenSeries: openSeries,
-                onPlayEpisode: playOrChooseSource,
+                onPlayEpisode: { playOrChooseSource($0) },
                 onPlayVideo: { video in activeVideo = video }
             )
         }
         .fullScreenCover(item: $activeVideo) { video in
-            JKFullScreenPlayerView(video: video) { failedMessage in
+            JKFullScreenPlayerView(
+                video: video,
+                episodes: activeEpisodes,
+                currentIndex: activeEpisodeIndex
+            ) { failedMessage in
                 activeVideo = nil
+                activeEpisodes = []
+                activeEpisodeIndex = nil
                 resolveError = failedMessage
             }
         }
@@ -178,7 +186,9 @@ struct JKRootTabContainer: View {
         }
     }
 
-    private func playOrChooseSource(_ episodeURL: URL) {
+    private func playOrChooseSource(_ episodeURL: URL, episodes: [JKEpisodeItem] = [], currentIndex: Int? = nil) {
+        activeEpisodes = episodes
+        activeEpisodeIndex = currentIndex
         isResolvingVideo = true
         Task {
             do {

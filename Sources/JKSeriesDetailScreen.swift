@@ -10,7 +10,7 @@ struct JKSeriesDetailScreen: View {
     }
 
     let seriesURL: URL
-    let onPlayEpisode: (URL) -> Void
+    let onPlayEpisode: (URL, [JKEpisodeItem], Int?) -> Void
 
     @ObservedObject private var history = JKHistoryStore.shared
     @ObservedObject private var favorites = JKFavoritesStore.shared
@@ -156,7 +156,7 @@ struct JKSeriesDetailScreen: View {
                 HStack(spacing: 18) {
                     if let first = detail.episodes.last {
                         Button {
-                            onPlayEpisode(first.episodeURL)
+                            onPlayEpisode(first.episodeURL, detail.episodes, detail.episodes.count - 1)
                         } label: {
                             Label("Empezar Ep. \(first.number)", systemImage: "play.fill")
                         }
@@ -166,7 +166,7 @@ struct JKSeriesDetailScreen: View {
 
                     if let latest = detail.episodes.first, detail.episodes.count > 1 {
                         Button {
-                            onPlayEpisode(latest.episodeURL)
+                            onPlayEpisode(latest.episodeURL, detail.episodes, 0)
                         } label: {
                             Label("Último Ep. \(latest.number)", systemImage: "bolt.fill")
                         }
@@ -255,10 +255,10 @@ struct JKSeriesDetailScreen: View {
             .focusSection()
 
             LazyVStack(spacing: 14) {
-                ForEach(detail.episodes) { ep in
+                ForEach(Array(detail.episodes.enumerated()), id: \.element.id) { index, ep in
                     let watched = history.isWatched(ep.episodeURL)
                     Button {
-                        onPlayEpisode(ep.episodeURL)
+                        onPlayEpisode(ep.episodeURL, detail.episodes, index)
                     } label: {
                         HStack(spacing: 22) {
                             Text("EP \(ep.number)")
