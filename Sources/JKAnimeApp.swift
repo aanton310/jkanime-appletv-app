@@ -37,7 +37,7 @@ struct JKRootTabContainer: View {
     @State private var navigationPath: [JKNavigationTarget] = []
     @State private var sheetEpisodeTarget: JKSheetEpisodeTarget?
     @State private var activeVideo: JKPlayableVideo?
-    @State private var activeEpisodes: [JKEpisodeItem] = []
+    @State private var activeEpisodes: [JKEpisodeEntry] = []
     @State private var activeEpisodeIndex: Int?
     @State private var isResolvingVideo = false
     @State private var resolveError: String?
@@ -186,7 +186,7 @@ struct JKRootTabContainer: View {
         }
     }
 
-    private func playOrChooseSource(_ episodeURL: URL, episodes: [JKEpisodeItem] = [], currentIndex: Int? = nil) {
+    private func playOrChooseSource(_ episodeURL: URL, episodes: [JKEpisodeEntry] = [], currentIndex: Int? = nil) {
         activeEpisodes = episodes
         activeEpisodeIndex = currentIndex
         isResolvingVideo = true

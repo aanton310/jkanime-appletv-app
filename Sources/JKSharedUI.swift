@@ -277,7 +277,7 @@ struct JKBusyOverlay: View {
 
 struct JKVideoPlayerController: UIViewControllerRepresentable {
     let video: JKPlayableVideo
-    let episodes: [JKEpisodeItem]
+    let episodes: [JKEpisodeEntry]
     let currentIndex: Int?
     let onPlaybackReady: () -> Void
     let onPlaybackFailed: (String) -> Void
@@ -313,7 +313,7 @@ struct JKVideoPlayerController: UIViewControllerRepresentable {
 
     final class Coordinator {
         private var currentVideo: JKPlayableVideo
-        private let episodes: [JKEpisodeItem]
+        private let episodes: [JKEpisodeEntry]
         private var currentIndex: Int?
         private let onPlaybackReady: () -> Void
         private let onPlaybackFailed: (String) -> Void
@@ -330,7 +330,7 @@ struct JKVideoPlayerController: UIViewControllerRepresentable {
 
         init(
             video: JKPlayableVideo,
-            episodes: [JKEpisodeItem],
+            episodes: [JKEpisodeEntry],
             currentIndex: Int?,
             onPlaybackReady: @escaping () -> Void,
             onPlaybackFailed: @escaping (String) -> Void,
@@ -548,7 +548,7 @@ struct JKVideoPlayerController: UIViewControllerRepresentable {
 
 struct JKFullScreenPlayerView: View {
     let video: JKPlayableVideo
-    var episodes: [JKEpisodeItem] = []
+    var episodes: [JKEpisodeEntry] = []
     var currentIndex: Int? = nil
     let onPlaybackFailed: (String) -> Void
 

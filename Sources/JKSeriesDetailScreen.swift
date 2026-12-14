@@ -10,7 +10,7 @@ struct JKSeriesDetailScreen: View {
     }
 
     let seriesURL: URL
-    let onPlayEpisode: (URL, [JKEpisodeItem], Int?) -> Void
+    let onPlayEpisode: (URL, [JKEpisodeEntry], Int?) -> Void
 
     @ObservedObject private var history = JKHistoryStore.shared
     @ObservedObject private var favorites = JKFavoritesStore.shared
