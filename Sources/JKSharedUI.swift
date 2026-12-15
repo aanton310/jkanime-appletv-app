@@ -552,6 +552,7 @@ struct JKFullScreenPlayerView: View {
     var currentIndex: Int? = nil
     let onPlaybackFailed: (String) -> Void
 
+    @Environment(\.dismiss) private var dismiss
     @State private var isLoadingNext = false
 
     var body: some View {
@@ -575,6 +576,9 @@ struct JKFullScreenPlayerView: View {
             if isLoadingNext {
                 JKBusyOverlay(message: "Cargando siguiente episodio…")
             }
+        }
+        .onExitCommand {
+            dismiss()
         }
     }
 }

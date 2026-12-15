@@ -2,6 +2,7 @@ import SwiftUI
 
 struct JKSeriesDetailScreen: View {
     private enum JKDetailFocusTarget: Hashable {
+        case resume
         case start
         case latest
         case save
@@ -10,6 +11,7 @@ struct JKSeriesDetailScreen: View {
     }
 
     let seriesURL: URL
+    var isPlayerPresented: Bool = false
     let onPlayEpisode: (URL, [JKEpisodeEntry], Int?) -> Void
 
     @ObservedObject private var history = JKHistoryStore.shared
@@ -89,6 +91,42 @@ struct JKSeriesDetailScreen: View {
         .task(id: seriesURL.absoluteString) {
             await load()
         }
+        .onChange(of: isPlayerPresented) { _, presented in
+            if !presented {
+                restoreDefaultFocus()
+            }
+        }
+        .onAppear {
+            if detail != nil && !isPlayerPresented && focusedAction == nil {
+                restoreDefaultFocus()
+            }
+        }
+    }
+
+    private func restoreDefaultFocus() {
+        guard let detail else { return }
+        let target: JKDetailFocusTarget = resumeEpisodeMatch(in: detail) != nil
+            ? .resume
+            : (detail.episodes.isEmpty ? .save : .start)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+            if focusedAction == nil {
+                focusedAction = target
+            }
+        }
+    }
+
+    private func resumeEpisodeMatch(in detail: JKAnimeSeriesDetail) -> (index: Int, episode: JKEpisodeEntry)? {
+        let seriesKey = JKHistoryStore.normalize(detail.seriesURL)
+        if let entry = history.entries.first(where: { $0.seriesURL.map { JKHistoryStore.normalize($0) == seriesKey } ?? false }) {
+            let epKey = JKHistoryStore.normalize(entry.episodeURL)
+            if let idx = detail.episodes.firstIndex(where: { JKHistoryStore.normalize($0.episodeURL) == epKey }) {
+                return (idx, detail.episodes[idx])
+            }
+        }
+        if let idx = detail.episodes.firstIndex(where: { history.isWatched($0.episodeURL) }) {
+            return (idx, detail.episodes[idx])
+        }
+        return nil
     }
 
     private func headerSection(_ detail: JKAnimeSeriesDetail) -> some View {
@@ -154,6 +192,16 @@ struct JKSeriesDetailScreen: View {
                 }
 
                 HStack(spacing: 18) {
+                    if let resume = resumeEpisodeMatch(in: detail) {
+                        Button {
+                            onPlayEpisode(resume.episode.episodeURL, detail.episodes, resume.index)
+                        } label: {
+                            Label("Continuar Ep. \(resume.episode.number)", systemImage: "play.circle.fill")
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .focused($focusedAction, equals: .resume)
+                    }
+
                     if let first = detail.episodes.last {
                         Button {
                             onPlayEpisode(first.episodeURL, detail.episodes, detail.episodes.count - 1)
@@ -161,6 +209,7 @@ struct JKSeriesDetailScreen: View {
                             Label("Empezar Ep. \(first.number)", systemImage: "play.fill")
                         }
                         .buttonStyle(.borderedProminent)
+                        .tint(resumeEpisodeMatch(in: detail) == nil ? Color.accentColor : Color.white.opacity(0.18))
                         .focused($focusedAction, equals: .start)
                     }
 

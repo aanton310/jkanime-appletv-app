@@ -14,7 +14,7 @@ struct JKHomeScreen: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 40) {
+            VStack(alignment: .leading, spacing: 40) {
                 if isLoading && latestEpisodes.isEmpty {
                     VStack(spacing: 22) {
                         Image("JKAnimeLogo")
@@ -168,29 +168,39 @@ struct JKHomeScreen: View {
     }
 
     private var continueWatchingShelf: some View {
-        let cards = history.entries.prefix(12).map { item in
-            JKEpisodeCard(
-                id: "continue-\(item.id)",
-                title: item.seriesTitle,
-                episodeNumber: item.episodeNumber,
-                episodeURL: item.episodeURL,
-                seriesURL: item.seriesURL,
-                thumbnailURL: item.thumbnailURL,
-                timeLabel: item.episodeTitle
-            )
-        }
+        let entries = Array(history.entries.prefix(12))
         return VStack(alignment: .leading, spacing: 14) {
             JKSectionHeader(title: "Continuar viendo", subtitle: "\(history.entries.count)", systemImage: "play.circle.fill")
 
             ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(spacing: 28) {
-                    ForEach(cards) { card in
+                HStack(spacing: 28) {
+                    ForEach(entries) { item in
+                        let card = JKEpisodeCard(
+                            id: "continue-\(item.id)",
+                            title: item.seriesTitle,
+                            episodeNumber: item.episodeNumber,
+                            episodeURL: item.episodeURL,
+                            seriesURL: item.seriesURL,
+                            thumbnailURL: item.thumbnailURL,
+                            timeLabel: item.episodeTitle
+                        )
                         Button {
-                            onPlayEpisode(card.episodeURL)
+                            if let seriesURL = item.seriesURL {
+                                onOpenSeries(seriesURL)
+                            } else {
+                                onPlayEpisode(item.episodeURL)
+                            }
                         } label: {
                             JKEpisodeTile(episode: card, watched: true)
                         }
                         .buttonStyle(.card)
+                        .contextMenu {
+                            Button(role: .destructive) {
+                                history.delete(item)
+                            } label: {
+                                Label("Quitar de Continuar viendo", systemImage: "trash")
+                            }
+                        }
                     }
                 }
                 .padding(.horizontal, 60)

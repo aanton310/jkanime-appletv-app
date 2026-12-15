@@ -109,7 +109,7 @@ struct JKRootTabContainer: View {
                 }
             }
             .navigationDestination(for: JKNavigationTarget.self) { target in
-                JKSeriesDetailScreen(seriesURL: target.url, onPlayEpisode: playOrChooseSource)
+                JKSeriesDetailScreen(seriesURL: target.url, isPlayerPresented: activeVideo != nil, onPlayEpisode: playOrChooseSource)
             }
         }
         .overlay {
